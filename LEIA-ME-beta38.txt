@@ -1,0 +1,3 @@
+Catálogo experimental TMDB / JustWatch. Insira o API Read Access Token TMDB em assets/tmdb-token.txt antes de compilar. Não distribua seu token. Até 8 páginas por serviço e tipo, região BR, assinatura. Sem token, catálogo anterior. Títulos novos abrem o aplicativo, não diretamente o filme.
+
+Beta 38: 105 títulos fixos; novos registros usam abertura do aplicativo e disponibilidade regional não verificada. Gêneros nos detalhes.

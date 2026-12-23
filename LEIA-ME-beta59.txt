@@ -1,0 +1,1 @@
+Disponibilidade: consulta individual TMDB BR flatrate por ID, independente do catálogo de descoberta; IPTV confirmado; fallback textual simples quando a logo não estiver disponível. Sem validação de compilação ou TV.

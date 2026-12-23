@@ -1,0 +1,1 @@
+<resources><style name="VibePopupAnimation" parent="@android:style/Animation.Dialog"><item name="android:windowEnterAnimation">@anim/vibe_popup_enter</item><item name="android:windowExitAnimation">@anim/vibe_popup_exit</item></style></resources>

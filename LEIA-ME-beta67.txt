@@ -1,0 +1,5 @@
+OrbTV 1.1 Beta 67 / versionCode 68
+Nome público OrbTV; pacote e chave de assinatura existentes preservados.
+Repositório padrão: https://github.com/theusalbuquerque/orbtv
+Releases precisam conter APK assinado com a mesma chave da instalação anterior. Repositório privado não permite atualização anônima.
+Execute Testar-na-TCL.cmd para compilar e instalar.

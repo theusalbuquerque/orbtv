@@ -1,0 +1,5 @@
+Vibe 1.1 Beta 55
+
+Base: Beta 54. Restaura Disponível em no banner e nos cards de destaque. Usa símbolo monocromático do aplicativo quando disponível no Android 13+; caso contrário, nome em negrito sem fundo. Branco sobre os degradês escuros existentes, com sombra.
+
+Extraia todo o ZIP e execute Testar-na-TCL.cmd no Windows. Compilação e teste na TV ainda não realizados.

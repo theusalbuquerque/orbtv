@@ -1,0 +1,1 @@
+Corrige referencia fora de escopo a r em channels(), usando apps.get(pkg). Mantem as melhorias da beta40. Compilacao local ainda nao validada.

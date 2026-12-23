@@ -1,0 +1,1 @@
+Beta 58: IPTV como nome do serviço; publicação incremental do cache em segundo plano; preservação de foco na busca. A resposta Xtream ainda é recebida integralmente antes da indexação. Compilação e teste na TV pendentes.

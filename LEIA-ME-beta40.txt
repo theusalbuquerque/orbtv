@@ -1,0 +1,1 @@
+Beta 40: perfil agrupado, animações de abertura, busca por serviço com aliases, lupa integrada e suporte experimental Apple TV via TMDB. Todos permanece como filtro. Blur nativo depende do Android e da TV; 30dp é raio aproximado, não percentual. Catálogo depende das fontes disponíveis. Compilação e teste pendentes.

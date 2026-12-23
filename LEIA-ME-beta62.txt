@@ -1,0 +1,8 @@
+Vibe 1.1 beta62 (versionCode 63)
+- Catalogo fixo exibido antes da indexacao nas buscas e nas paginas de filmes/series.
+- Falhas de indexacao registradas em VibeCatalog, preservando resultados anteriores.
+- Disponibilidade de links diretos conhecidos, independente de app instalado; estudios excluidos.
+- Cache de provedores lido mesmo sem token; consultas antecipadas para os destaques.
+- O arquivo assets/tmdb-token.txt recebido estava vazio. Para consultas TMDB, configure o token de leitura em assets/tmdb-token.txt localmente ou use a variavel VIBE_TMDB_TOKEN no PowerShell antes de compilar. Nao compartilhe o token.
+- Sem token, apenas fontes locais podem informar disponibilidade; nomes aparecem quando nao ha logo.
+- Compilacao e testes na TV ainda necessarios.

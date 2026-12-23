@@ -1,0 +1,1 @@
+Beta 57: disponibilidade por catálogo de serviços e IPTV confirmado; logos de provedores TMDB com máscara monocromática quando possível; sem texto de estúdio ou fallback em negrito. Origem removida dos detalhes. Compilação e teste na TV pendentes.

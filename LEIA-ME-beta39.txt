@@ -1,0 +1,4 @@
+Beta 39: integração experimental Xtream Codes. Perfil > Configurações > IPTV · Televizo.
+Informe URL HTTPS, usuário e senha diretamente na TV. Android 6+ para armazenamento de credenciais no Keystore. Não aceita HTTP nesta versão.
+Importa filmes e séries, não canais ao vivo. Cache local, atualização a cada 12h, abertura do aplicativo Televizo (sem deep link confirmado).
+Não compilado/testado. Use somente fontes autorizadas. Testar-na-TCL.cmd 192.168.3.5:5555

@@ -1,0 +1,1 @@
+Beta 56: busca e filtros em executor dedicado, cancelamento de consultas anteriores, descarte de resultados obsoletos, contagem pt-BR e preservação de gêneros fornecidos pelo IPTV após sincronização. Sem compilação Android neste ambiente.

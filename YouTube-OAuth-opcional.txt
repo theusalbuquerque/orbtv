@@ -1,0 +1,7 @@
+YouTube por código (configuração inicial do desenvolvedor)
+1. No Google Cloud, escolha seu projeto e ative YouTube Data API v3.
+2. Configure a tela de consentimento do Google Auth Platform. Autorize o escopo https://www.googleapis.com/auth/youtube.readonly. Se estiver em teste, adicione sua conta aos usuários de teste.
+3. Em Clientes, crie um cliente OAuth do tipo TVs e dispositivos de entrada limitada. Use o ID e a chave secreta desse cliente, nunca a senha da conta Google.
+4. No OrbTV, entre no seu perfil e abra Integrações > YouTube > Conta do YouTube > Conectar por código. Na primeira vez, insira os dados do cliente somente na sua TV. O Android Keystore protege os dados locais.
+5. Acesse no celular o endereço que o Google fornecer na tela da TV e confirme o código e a conta. A TV deve permanecer na janela de pareamento.
+6. Para corrigir os dados, use Configurar cliente de TV. Desconectar apaga o vínculo local do perfil e o cache das inscrições. Para revogar o consentimento, use a conta Google.

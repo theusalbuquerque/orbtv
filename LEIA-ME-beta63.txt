@@ -1,0 +1,1 @@
+Beta 63: leitura incremental de arrays IPTV via JsonReader; lotes de 200; busca não cancela a tarefa ativa por chegada de lote; reconciliação final e cache preservados. Compilação e teste em TV pendentes.

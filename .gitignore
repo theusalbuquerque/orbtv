@@ -1,0 +1,8 @@
+﻿build/
+*.apk
+*.idsig
+*.keystore
+*.jks
+local.properties
+assets/profile.bin
+Resultado-padrao.txt

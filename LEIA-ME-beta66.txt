@@ -1,0 +1,2 @@
+Beta 66 / versionCode 67
+Sistema: reiniciar launcher (recria a atividade), buscar atualizações, configurar repositório GitHub público e ativar verificação automática a cada seis horas enquanto launcher estiver ativo. Releases devem conter APK assinado com a mesma chave da instalação existente. Android pode exigir confirmação. Deduplicação por pacote, prioridade Leanback. Pacotes distintos não são mesclados.

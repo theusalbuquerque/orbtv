@@ -1,0 +1,1 @@
+Beta 65: busca preserva resultados, filtro e posição selecionada ao retornar dos detalhes; resultados fixos imediatos ao trocar gênero; cache de consultas por snapshot; atualização agrupada da grade; classificação local reutilizada; remoção de consultas de logos durante navegação da busca. Compilação e teste na TV pendentes.

@@ -1,0 +1,61 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.vibe.tvlauncher.preview" android:versionCode="68" android:versionName="1.1-beta67">
+<uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34"/>
+<uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+<uses-feature android:name="android.software.leanback" android:required="false"/>
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+<uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+<uses-permission android:name="android.permission.GET_ACCOUNTS" android:maxSdkVersion="25"/>
+<uses-permission android:name="android.permission.READ_CALENDAR"/>
+<uses-permission android:name="android.permission.READ_TV_LISTINGS"/>
+<queries>
+<package android:name="com.netflix.mediaclient"/>
+<package android:name="com.disney.disneyplus"/>
+<package android:name="com.hbo.hbonow"/>
+<package android:name="com.wbd.stream"/>
+<package android:name="com.hbo.hbomax"/>
+<package android:name="com.globo.globotv"/>
+<package android:name="com.globo.globoplay"/>
+<package android:name="com.globo.globoplay.tv"/>
+<package android:name="com.cbs.ca"/>
+<package android:name="com.cbs.ott"/>
+<package android:name="com.cbs.app"/>
+<package android:name="com.cbs.ca.androidtv"/>
+<package android:name="com.amazon.amazonvideo.livingroom"/>
+<package android:name="com.amazon.avod.thirdpartyclient"/>
+<package android:name="com.apple.atve.androidtv.appletv"/>
+<package android:name="com.apple.atve.sony.appletv"/>
+<package android:name="com.apple.atve.android.appletv"/>
+<package android:name="com.ottplay.ottplay"/>
+<package android:name="com.televizo.tv"/>
+<package android:name="com.google.android.youtube.tv"/>
+<package android:name="com.google.android.youtube"/>
+<intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
+<provider android:authorities="android.media.tv"/>
+<provider android:authorities="com.android.calendar"/>
+
+
+<package android:name="com.netflix.ninja"/>
+<intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>
+<intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent>
+<intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+</queries>
+<application android:usesCleartextTraffic="true" android:allowBackup="false" android:label="OrbTV" android:icon="@drawable/vibe" android:banner="@drawable/vibe" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:hardwareAccelerated="true">
+<activity android:enableOnBackInvokedCallback="true" android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape" android:launchMode="singleTask">
+
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity>
+<activity android:name=".HomeEntry" android:exported="true" android:theme="@android:style/Theme.NoDisplay" android:screenOrientation="landscape">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.HOME"/></intent-filter>
+</activity>
+<service android:name=".MainActivity$HomeControl" android:label="OrbTV — Botão Home"
+ android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+ <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+ <meta-data android:name="android.accessibilityservice" android:resource="@xml/home_control"/>
+</service>
+<receiver android:name=".VibeUpdater$Result" android:exported="false"/>
+</application></manifest>
+
+

@@ -1,0 +1,25 @@
+Vibe 1.1 Beta 54
+
+Extraia o ZIP por completo em uma nova pasta no Windows e execute Testar-na-TCL.cmd. Confira versionName=1.1-beta54. O script gera e assina o APK com o SDK 35 e a chave de depuração do seu PC.
+
+O que verificar na TV
+1. Na Busca, mova o foco pelas categorias. O contorno indica o foco do controle e o preenchimento indica o filtro ativo. Confira o vidro da barra, dos filtros e dos resultados nos temas Claro, Escuro e Dinâmico.
+2. Procure The Crown. O título deve aparecer ao escolher Biografia, Baseado em fatos reais ou Drama. Em Todos deve aparecer uma vez. Abra os detalhes e volte para checar o filtro e a posição.
+3. Em Clima e agenda, confira o cartão atual, os sete dias, os eventos e o botão de atualização. Selecione uma data e pressione OK novamente para voltar a todos os eventos.
+4. No Início, os cartões de Vídeos em destaque devem aparecer sem o selo do YouTube. O nome do serviço permanece na descrição de acessibilidade.
+
+A classificação combina as categorias locais e as divulgadas pelos serviços. Novos títulos dependem dos metadados recebidos. A busca mantém um filtro ativo por vez.
+
+Vídeos em destaque
+
+Abra Início e desça até Vídeos em destaque. Com o YouTube instalado, o Vibe usa a seleção inicial de 24 vídeos, as sugestões disponíveis na TV, os canais públicos e, se houver autorização, as inscrições da conta. A seleção inicial inclui miniaturas. Para assistir, é necessária conexão e o vídeo ainda deve estar disponível. OK abre o vídeo no YouTube.
+
+Em Perfil > Integrações > YouTube:
+• Atualizar vídeos consulta a TV e os canais em segundo plano. A atualização automática acontece ao usar o Início, no máximo uma vez por hora em caso de sucesso. Se todos os feeds falharem, há nova tentativa após cinco minutos. O cache é reaproveitado.
+• Meus interesses dá prioridade aos assuntos marcados. Desmarque todos para voltar à seleção variada.
+• Meus canais permite adicionar IDs UC… ou links youtube.com/channel/UC… e importar o CSV de inscrições do YouTube exportado pelo Google Takeout. Extraia o CSV antes de selecionar. Aceita até 1 MB e 200 canais por perfil. Os canais pessoais são consultados em lotes de até oito por atualização. Se a TV não oferecer um seletor de arquivos, cole o ID ou o link pelo teclado do controle remoto do celular. Selecione um canal na lista para removê-lo dos favoritos.
+• Limpar histórico do Vibe apaga o registro local dos últimos 60 vídeos distintos abertos por este perfil. O Vibe não mede quanto tempo você assistiu. O histórico e os interesses não são enviados a um servidor de recomendações. As consultas dos canais e das miniaturas são feitas diretamente ao YouTube.
+• Conta do YouTube é opcional. A leitura automática de inscrições da conta depende da autorização do Google. A conexão por código continua exigindo o cliente de TV do desenvolvedor. Desconectar remove o vínculo local e as inscrições sincronizadas. Para excluir o histórico pessoal, use Limpar histórico do Vibe.
+
+A lista é gerada pelo Vibe. Ela não reproduz o feed privado do app YouTube. A disponibilidade das sugestões do sistema varia conforme a TV. Diagnostico-YouTube.cmd mostra contagens e erros, sem exibir credenciais.
+
