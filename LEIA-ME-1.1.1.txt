@@ -1,0 +1,4 @@
+OrbTV 1.1.1 / versionCode 71
+Relógio local com referência UTC persistida por boot e avanço monotônico mesmo sem internet.
+Sincronização em segundo plano e ao reconectar. Ajuste manual em Clima e agenda > Relógio.
+Se a TV reiniciar sem referência de data válida, o OrbTV pede ajuste em vez de mostrar 1970.

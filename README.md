@@ -14,7 +14,7 @@ Launcher experimental para Android TV e Google TV, com interface de filmes, seri
 ```sh
 adb connect IP_DA_TV:5555
 adb devices
-adb install -r OrbTV-1.1-beta67.apk
+adb install -r OrbTV-1.1.1.apk
 adb shell am start -n com.vibe.tvlauncher.preview/.MainActivity
 ```
 
@@ -28,18 +28,30 @@ Instale JDK com javac e jar no PATH, Android SDK Platform 35, Build Tools 35.0.0
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-O APK gerado e OrbTV-1.1-beta67.apk. A assinatura debug local nao e necessariamente compativel com APKs de outros computadores. Para atualizacoes, mantenha a mesma chave de assinatura. Nunca publique a chave privada.
+O APK gerado localmente e OrbTV-1.1.1.apk, assinado com a chave debug. Para gerar um APK alinhado sem assinatura, execute `build-unsigned.ps1`; o arquivo fica em `build/aligned.apk`. A assinatura debug local nao e necessariamente compativel com APKs de outros computadores. Para atualizacoes, mantenha a mesma chave de assinatura. Nunca publique a chave privada.
 
 ## Compatibilidade e recuperacao
 
-Beta 67, versionCode 68, minSdk 21, targetSdk 34. Compatibilidade varia por fabricante. Os scripts CMD auxiliares foram feitos para a TCL de desenvolvimento; ajuste o IP antes de usar. Testar-na-TCL.cmd aceita IP:porta como argumento. Home.cmd e Restaurar-padrao.cmd podem alterar o launcher padrao; revise antes de executar. Para recuperar o launcher Google em aparelhos que o possuem:
+Versão 1.1.1, versionCode 71, minSdk 21, targetSdk 34. Compatibilidade varia por fabricante. Os scripts CMD auxiliares foram feitos para a TCL de desenvolvimento; ajuste o IP antes de usar. Testar-na-TCL.cmd aceita IP:porta como argumento. Home.cmd e Restaurar-padrao.cmd podem alterar o launcher padrao; revise antes de executar. Para recuperar o launcher Google em aparelhos que o possuem:
 
 ```sh
 adb shell pm enable --user 0 com.google.android.tvlauncher
+```
+
+## Data e hora offline
+
+O OrbTV mantém uma referência local de data e hora e utiliza o contador monotônico do Android para avançar o relógio mesmo sem internet, inclusive em modo de espera e após reiniciar o launcher no mesmo boot da TV. A rede é usada apenas para recalibrar a referência, em segundo plano e após reconectar. O fuso horário vem do Android. Se a TV reiniciar completamente e perder sua referência de data, ajuste o relógio em Perfil > Clima e agenda > Relógio > Ajustar data e hora do OrbTV, ou aguarde a sincronização. A data e a hora do sistema Android não são alteradas pelo OrbTV.
+
+Para executar os testes de lógica do relógio com o JDK:
+
+```powershell
+New-Item -ItemType Directory -Force build/clock-tests | Out-Null
+javac -encoding UTF-8 -d build/clock-tests OrbClockState.java OrbClockStateTest.java
+java -cp build/clock-tests com.vibe.tvlauncher.preview.OrbClockStateTest
 ```
 
 ## Integracoes e atualizacoes
 
 TMDB e YouTube podem exigir configuracao propria; veja YouTube-OAuth-opcional.txt. Nao publique tokens, credenciais ou dados pessoais. O perfil local de desenvolvimento foi excluido. IPTV exige fonte legitima do usuario; o launcher nao fornece assinatura de streaming. Atualizacoes OTA dependem de releases acessiveis e APKs assinados com a mesma chave; Android pode solicitar confirmacao. A verificacao automatica e opcional.
 
-Projeto beta, sem garantia de compatibilidade universal. Reporte problemas em Issues com modelo da TV, versao Android e passos para reproduzir, sem dados pessoais.
+Projeto em desenvolvimento, sem garantia de compatibilidade universal. Reporte problemas em Issues com modelo da TV, versao Android e passos para reproduzir, sem dados pessoais.

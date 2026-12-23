@@ -8,7 +8,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" || goto err
 echo Autorize a depuracao na sua TCL se solicitado.
 "%adb%" connect %tv%
 "%adb%" -s %tv% get-state || goto erro
-"%adb%" -s %tv% install -r "%~dp0OrbTV-1.1-beta67.apk" || goto erro
+"%adb%" -s %tv% install -r "%~dp0OrbTV-1.1.1.apk" || goto erro
 "%adb%" -s %tv% shell am start -S -W -n com.vibe.tvlauncher.preview/.MainActivity || goto erro
 "%adb%" -s %tv% shell dumpsys package com.vibe.tvlauncher.preview | findstr /i "versionName"
 echo Diagnostico da pagina inicial:

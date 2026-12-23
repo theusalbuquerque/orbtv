@@ -6,7 +6,7 @@ $api="$sdk\platforms\android-35\android.jar"
 function CheckBuild { if ($LASTEXITCODE -ne 0) {throw "Build failed $LASTEXITCODE"} }
 if (Test-Path build) { Remove-Item build -Recurse -Force }
 New-Item -ItemType Directory -Force build,build/classes | Out-Null
-javac -encoding UTF-8 -source 8 -target 8 -classpath $api -d build/classes MainActivity.java HomeEntry.java VideoFeed.java VibeUpdater.java
+javac -encoding UTF-8 -source 8 -target 8 -classpath $api -d build/classes MainActivity.java HomeEntry.java VideoFeed.java VibeUpdater.java OrbClock.java OrbClockState.java
 CheckBuild
 jar cf build/app.jar -C build/classes .
 CheckBuild
@@ -24,8 +24,8 @@ Pop-Location
 CheckBuild
 & "$bt\zipalign.exe" -f 4 build/base.apk build/aligned.apk
 CheckBuild
-& "$bt\apksigner.bat" sign --ks "$HOME\.android\debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --out OrbTV-1.1-beta67.apk build/aligned.apk
+& "$bt\apksigner.bat" sign --ks "$HOME\.android\debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --out OrbTV-1.1.1.apk build/aligned.apk
 CheckBuild
-& "$bt\apksigner.bat" verify --verbose OrbTV-1.1-beta67.apk
+& "$bt\apksigner.bat" verify --verbose OrbTV-1.1.1.apk
 CheckBuild
 

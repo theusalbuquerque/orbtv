@@ -30,6 +30,10 @@ import org.json.*;
 
 public class MainActivity extends Activity {
     SharedPreferences prefs;
+    OrbClock clockSource;
+    long orbNow(){return clockSource==null?System.currentTimeMillis():clockSource.now();}
+    Calendar orbCalendar(){Calendar c=Calendar.getInstance();c.setTimeInMillis(orbNow());return c;}
+    Date orbDate(){return new Date(orbNow());}
     final Locale pt=new Locale("pt","BR");
     final ExecutorService io=Executors.newFixedThreadPool(2);
     final ArrayList<View> tiles=new ArrayList<>();
@@ -165,7 +169,7 @@ public class MainActivity extends Activity {
         v.setBackground(new SurfaceGlass(v,r,on,movie));v.setElevation(px(2));
     }
     boolean dark(){
-        int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        int hour=orbCalendar().get(Calendar.HOUR_OF_DAY);
         int mode=prefs.getInt("theme",2);
         return mode==1 || (mode==2 && (hour>=18||hour<6));
     }
@@ -174,6 +178,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33)BackApi.install(this);
         android.util.Log.i("VibeNav","create home="+getIntent().hasCategory(Intent.CATEGORY_HOME));
         prefs=getSharedPreferences("vibe",0);
+        clockSource=new OrbClock(this,prefs,this::refreshClock);
         root=new FrameLayout(this);setContentView(root);
         io.execute(this::trimArt);
         root.post(()->{
@@ -212,7 +217,7 @@ public class MainActivity extends Activity {
             showInitialHome();restoreHomeSurface();
             root.postOnAnimation(()->{
                 if(isDestroyed())return;
-                tick.run();apps();checkRemoteTest(getIntent());
+                if(foreground){clockTick.run();tick.run();}apps();checkRemoteTest(getIntent());
             });
         });
     }
@@ -1334,13 +1339,13 @@ public class MainActivity extends Activity {
             add(window,contentGrid,0,px(90),w,px(50));
             shownPage=page;
             // Always render the bundled catalog before any background work.
-            showRows(sections(initialCatalog(),page,taste,Calendar.getInstance().get(Calendar.DAY_OF_YEAR),viewer),viewer);
+            showRows(sections(initialCatalog(),page,taste,orbCalendar().get(Calendar.DAY_OF_YEAR),viewer),viewer);
         }
         rowWorker.execute(()->{
             try {
             if(ticket!=rowGeneration)return;
             List<Pick> pool=source.isEmpty()?initialCatalog():source;
-            List<Shelf> rows=sections(pool,page,taste,Calendar.getInstance().get(Calendar.DAY_OF_YEAR),viewer);
+            List<Shelf> rows=sections(pool,page,taste,orbCalendar().get(Calendar.DAY_OF_YEAR),viewer);
             runOnUiThread(()->{
                 if(ticket!=rowGeneration||mode!=page||isDestroyed()||!viewer.equals(historyKey()))return;
                 if(detail!=null){needsRefresh=true;return;}
@@ -2160,14 +2165,14 @@ public class MainActivity extends Activity {
             final long catalogDue=last+CATALOG_TTL;
             String yt=page!=0?"":map.containsKey(YT)||launchable(pm,YT)?YT:map.containsKey(YT_PHONE)||launchable(pm,YT_PHONE)?YT_PHONE:"";
             String clipKey=yt+":"+viewer;sb.append(clipKey);
-            int day=Calendar.getInstance().get(Calendar.DAY_OF_YEAR);
+            int day=orbCalendar().get(Calendar.DAY_OF_YEAR);
             ArrayList<Pick> index=buildIndex(providers,live);
             ArrayList<Pick> expanded=new ArrayList<>(index);expanded.addAll(discovered);
             ArrayList<Pick> regular=buildIndex(providers,expanded);
             expanded.addAll(cachedServer);
             ArrayList<Pick> fullIndex=buildIndex(providers,expanded);
             android.util.Log.i("VibeCatalog","Indexed="+fullIndex.size()+" live="+live.size()+" discovery="+discovered.size());
-            int today=Integer.parseInt(new SimpleDateFormat("yyyyMMdd",Locale.US).format(new Date()));
+            int today=Integer.parseInt(new SimpleDateFormat("yyyyMMdd",Locale.US).format(orbDate()));
             final ArrayList<Pick> all=banners(index,today);
             Taste viewerTaste=history(viewer,index,map.keySet());
             ArrayList<Pick> feed=page==0?highlights(index,all,viewerTaste,day):new ArrayList<>();
@@ -3213,7 +3218,7 @@ public class MainActivity extends Activity {
     }
     void refresh(){
         int id=++generation;
-        nextWeather=System.currentTimeMillis()+3600000L;
+        nextWeather=android.os.SystemClock.elapsedRealtime()+3600000L;
         String[] xy=prefs.getString("coords","-7.834,-34.906").split(",");
         if(!render(prefs.getString("cache",""),true)){
             temp.setText("—");place.setText(city());for(TextView t:hours)t.setText("·");
@@ -3229,7 +3234,7 @@ public class MainActivity extends Activity {
                 if(id!=generation||isDestroyed())return;
                 if(render(raw,false))prefs.edit().putString("cache",raw).apply();
                 else{
-                    nextWeather=System.currentTimeMillis()+120000;
+                    nextWeather=android.os.SystemClock.elapsedRealtime()+120000;
                     if(!render(prefs.getString("cache",""),true))details.setText("Clima indisponível");
                 }
                 if(refreshDashboard!=null)refreshDashboard.run();
@@ -3237,7 +3242,9 @@ public class MainActivity extends Activity {
         });
     }
     void time(){
-        Date now=new Date();
+        if(clock==null||date==null)return;
+        if(!clockSource.hasReference()){clock.setText("--:--");date.setText("Ajuste a data e a hora");return;}
+        Date now=orbDate();
         clock.setText(new SimpleDateFormat(prefs.getBoolean("12",false)?"h:mm a":"HH:mm",pt).format(now));
         boolean am=prefs.getBoolean("12",false);
         clock.setTextSize(0,px(am?14:16));
@@ -3247,17 +3254,25 @@ public class MainActivity extends Activity {
         String month=new SimpleDateFormat("MMMM",pt).format(now);
         date.setText(day.substring(0,1).toUpperCase(pt)+day.substring(1)+", "+new SimpleDateFormat("d",pt).format(now)+" de "+month.substring(0,1).toUpperCase(pt)+month.substring(1));
     }
-    Runnable tick=new Runnable(){public void run(){
-        root.removeCallbacks(this);time();
+    final Runnable clockTick=new Runnable(){public void run(){
+        if(!foreground||isDestroyed()||clock==null)return;
+        root.removeCallbacks(this);
+        clockSource.refreshIfDue();time();
         if(dark()!=night)paint();
-        if(System.currentTimeMillis()>=nextWeather)refresh();syncAccount();
+        root.postDelayed(this,OrbClockState.nextMinute(orbNow()));
+    }};
+    void refreshClock(){if(foreground&&clock!=null&&root!=null&&!isDestroyed())clockTick.run();}
+    Runnable tick=new Runnable(){public void run(){
+        if(!foreground||isDestroyed())return;
+        root.removeCallbacks(this);
+        if(android.os.SystemClock.elapsedRealtime()>=nextWeather)refresh();syncAccount();
         if(loaded&&System.currentTimeMillis()>=nextCatalogRefresh){nextCatalogRefresh=System.currentTimeMillis()+CATALOG_TTL;homeDirty=true;deferRefresh();}
         if(loaded)syncVideosIfDue();checkUpdate(false);
-        root.postDelayed(this,60020-System.currentTimeMillis()%60000);
+        root.postDelayed(this,60000L);
     }};
-    @Override protected void onResume(){super.onResume();foreground=true;resumed=new java.lang.ref.WeakReference<>(this);if(pendingHome)resetHome("resume-home");schedule();android.util.Log.i("VibeNav","resume page="+mode);if(clock!=null){restoreHomeSurface();tick.run();if(needsRefresh&&detail==null)deferRefresh();else if(loaded&&System.currentTimeMillis()-lastAppScan>300000L)deferRefresh();}}
-    @Override protected void onPause(){observeAgenda(false);root.removeCallbacks(agendaChanged);finishMove(false);if(resumed.get()==this)resumed.clear();foreground=false;root.removeCallbacks(rotate);accountEpoch++;if(events!=null)showFamily("");root.removeCallbacks(tick);root.removeCallbacks(refreshLater);super.onPause();}
-    @Override protected void onDestroy(){root.removeCallbacks(offerMenu);root.removeCallbacks(expireTest);if(registeredHome)unregisterReceiver(homeReceiver);root.removeCallbacks(rotate);root.removeCallbacks(tick);localEpoch++;rankSerial++;localSync.shutdownNow();localRank.shutdownNow();feedPool.shutdownNow();thumbPool.shutdownNow();videoGeneration++;finishPair();videoWorker.shutdownNow();iptvWorker.shutdownNow();catalogWorker.shutdownNow();cancelSearch();searchWorker.shutdownNow();discoveryWorker.shutdownNow();providerLogoWorker.shutdownNow();ageWorker.shutdownNow();rowWorker.shutdownNow();logoQueue.clear();logoPool.shutdownNow();heroPool.shutdownNow();artPool.shutdownNow();io.shutdownNow();updateWorker.shutdownNow();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();foreground=true;if(clockSource!=null)clockSource.start();resumed=new java.lang.ref.WeakReference<>(this);if(pendingHome)resetHome("resume-home");schedule();android.util.Log.i("VibeNav","resume page="+mode);if(clock!=null){restoreHomeSurface();clockTick.run();tick.run();if(needsRefresh&&detail==null)deferRefresh();else if(loaded&&System.currentTimeMillis()-lastAppScan>300000L)deferRefresh();}}
+    @Override protected void onPause(){if(clockSource!=null)clockSource.stop();root.removeCallbacks(clockTick);observeAgenda(false);root.removeCallbacks(agendaChanged);finishMove(false);if(resumed.get()==this)resumed.clear();foreground=false;root.removeCallbacks(rotate);accountEpoch++;if(events!=null)showFamily("");root.removeCallbacks(tick);root.removeCallbacks(refreshLater);super.onPause();}
+    @Override protected void onDestroy(){if(clockSource!=null)clockSource.close();root.removeCallbacks(clockTick);root.removeCallbacks(offerMenu);root.removeCallbacks(expireTest);if(registeredHome)unregisterReceiver(homeReceiver);root.removeCallbacks(rotate);root.removeCallbacks(tick);localEpoch++;rankSerial++;localSync.shutdownNow();localRank.shutdownNow();feedPool.shutdownNow();thumbPool.shutdownNow();videoGeneration++;finishPair();videoWorker.shutdownNow();iptvWorker.shutdownNow();catalogWorker.shutdownNow();cancelSearch();searchWorker.shutdownNow();discoveryWorker.shutdownNow();providerLogoWorker.shutdownNow();ageWorker.shutdownNow();rowWorker.shutdownNow();logoQueue.clear();logoPool.shutdownNow();heroPool.shutdownNow();artPool.shutdownNow();io.shutdownNow();updateWorker.shutdownNow();super.onDestroy();}
 
     TextView[] tabs=new TextView[3],hours=new TextView[6];
     String[] names={"Início","Filmes","Séries"};
@@ -3356,7 +3371,7 @@ public class MainActivity extends Activity {
             }
         };
         for(int i=0;i<7;i++){
-            Calendar day=Calendar.getInstance();day.add(Calendar.DATE,i);
+            Calendar day=orbCalendar();day.add(Calendar.DATE,i);
             String key=new SimpleDateFormat("dd/MM",pt).format(day.getTime());
             TextView chip=pageButton(new SimpleDateFormat("EEE\ndd",pt).format(day.getTime()));
             chip.setSingleLine(false);chip.setMaxLines(2);chip.setTextSize(0,px(13));
@@ -3470,17 +3485,40 @@ public class MainActivity extends Activity {
             switch(i){
                 case 0: profileAccountSection();break;
                 case 1: dialog("Aparência",new String[]{"Tema","Personalizar perfil"},j->{if(j==0)dialog("Tema",new String[]{"Claro","Escuro","Dinâmico"},k->{prefs.edit().putInt("theme",k).apply();paint();});else localIdentity();});break;
-                case 2: dialog("Clima e agenda",new String[]{"Cidade","Agenda da família","Temperatura","Relógio"},j->{if(j==0)cityMenu();if(j==1)familyMenu();if(j==2)dialog("Temperatura",new String[]{"Celsius","Fahrenheit"},k->{prefs.edit().putBoolean("F",k==1).apply();refresh();});if(j==3)dialog("Relógio",new String[]{"24 horas","12 horas"},k->{prefs.edit().putBoolean("12",k==1).apply();time();});});break;
+                case 2: dialog("Clima e agenda",new String[]{"Cidade","Agenda da família","Temperatura","Relógio"},j->{if(j==0)cityMenu();if(j==1)familyMenu();if(j==2)dialog("Temperatura",new String[]{"Celsius","Fahrenheit"},k->{prefs.edit().putBoolean("F",k==1).apply();refresh();});if(j==3)clockMenu();});break;
                 case 3: dialog("Integrações",new String[]{"YouTube","IPTV"},j->{if(j==0)youtubeMenu();else iptvMenu();});break;
                 case 4: dialog("Preferências",new String[]{"Recomendações","Aplicativos ocultos"},j->{if(j==0)historySettings();else manageHidden();});break;
                 case 5: systemMenu();break;
             }
         });
     }
+    void clockMenu(){
+        dialog("Relógio",new String[]{"24 horas","12 horas","Ajustar data e hora do OrbTV","Sincronizar horário agora","Data e hora do Android"},k->{
+            if(k==0||k==1){prefs.edit().putBoolean("12",k==1).apply();refreshClock();}
+            else if(k==2)adjustOrbClock();
+            else if(k==3){clockSource.request(true);message("O relógio continua funcionando durante a sincronização");}
+            else open(new Intent(Settings.ACTION_DATE_SETTINGS));
+        });
+    }
+    void adjustOrbClock(){
+        Calendar selected=orbCalendar();
+        if(!clockSource.hasReference())selected.setTimeInMillis(clockSource.manualSeed());
+        DatePickerDialog dates=new DatePickerDialog(this,(view,y,m,d)->{
+            selected.set(y,m,d);
+            new TimePickerDialog(this,(picker,hour,minute)->{
+                selected.set(Calendar.HOUR_OF_DAY,hour);selected.set(Calendar.MINUTE,minute);
+                selected.set(Calendar.SECOND,0);selected.set(Calendar.MILLISECOND,0);
+                clockSource.setManual(selected.getTimeInMillis());message("Data e hora do OrbTV ajustadas");
+            },selected.get(Calendar.HOUR_OF_DAY),selected.get(Calendar.MINUTE),!prefs.getBoolean("12",false)).show();
+        },selected.get(Calendar.YEAR),selected.get(Calendar.MONTH),selected.get(Calendar.DAY_OF_MONTH));
+        dates.getDatePicker().setMinDate(OrbClockState.MIN_UTC+86400000L);
+        dates.getDatePicker().setMaxDate(OrbClockState.MAX_UTC-86400000L);
+        dates.show();
+    }
     final ExecutorService updateWorker=Executors.newSingleThreadExecutor();
     boolean checkingUpdate;
     void systemMenu(){
-        dialog("Sistema · 1.1 Beta 67",new String[]{"Tela inicial padrão","Configurações do Android","Saída de áudio","Reiniciar launcher","Buscar atualizações","Atualizações automáticas: "+(prefs.getBoolean("autoUpdate66",false)?"Ativadas":"Desativadas"),"Repositório de atualizações"},j->{
+        dialog("Sistema · 1.1.1",new String[]{"Tela inicial padrão","Configurações do Android","Saída de áudio","Reiniciar launcher","Buscar atualizações","Atualizações automáticas: "+(prefs.getBoolean("autoUpdate66",false)?"Ativadas":"Desativadas"),"Repositório de atualizações"},j->{
             if(j==0)homeSettings();else if(j==1)open(new Intent(Settings.ACTION_SETTINGS));else if(j==2)nest();
             else if(j==3)builder("Reiniciar launcher?").setNegativeButton("Cancelar",null).setPositiveButton("Reiniciar",(d,k)->recreate()).show();
             else if(j==4)checkUpdate(true);else if(j==5){boolean on=!prefs.getBoolean("autoUpdate66",false);prefs.edit().putBoolean("autoUpdate66",on).apply();if(on)checkUpdate(true);else systemMenu();}
@@ -3622,7 +3660,7 @@ public class MainActivity extends Activity {
             }
         }while(!next.isEmpty());
         if(familyId==null)throw new IllegalStateException();
-        long now=System.currentTimeMillis();
+        long now=orbNow();
         SimpleDateFormat utc=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",Locale.US);utc.setTimeZone(TimeZone.getTimeZone("UTC"));
         StringBuilder result=new StringBuilder();
         do{
@@ -3693,7 +3731,7 @@ public class MainActivity extends Activity {
             String text=result,label=info;
             runOnUiThread(()->{if(epoch==accountEpoch&&foreground&&!isDestroyed()){
                 android.util.Log.i("VibeAgenda","status="+label);status=label;showFamily(enabled()?text:"");if(refreshDashboard!=null)refreshDashboard.run();
-                lastCheck="\nÚltima consulta às "+new SimpleDateFormat("HH:mm",pt).format(new Date());
+                lastCheck="\nÚltima consulta às "+new SimpleDateFormat("HH:mm",pt).format(orbDate());
                 if(user.equals(feedbackOwner)&&!user.isEmpty()&&!isFinishing()){
                     feedbackOwner="";familyReport(label+lastCheck);
                 }
@@ -3715,7 +3753,7 @@ public class MainActivity extends Activity {
             }
         }
         if(id<0)throw new IllegalStateException();
-        long from=System.currentTimeMillis(),to=from+604800000L;
+        long from=orbNow(),to=from+604800000L;
         Uri.Builder uri=CalendarContract.Instances.CONTENT_URI.buildUpon();
         ContentUris.appendId(uri,from-86400000L);ContentUris.appendId(uri,to+86400000L);
         StringBuilder out=new StringBuilder();
@@ -4765,7 +4803,7 @@ public class MainActivity extends Activity {
         Shelf light=new Shelf("Para descontrair","");
         Shelf explore=new Shelf(page==1?"Todos os filmes":"Todas as séries","");
         ArrayList<Pick> candidates=new ArrayList<>();
-        int today=Integer.parseInt(new SimpleDateFormat("yyyyMMdd",Locale.US).format(new Date()));
+        int today=Integer.parseInt(new SimpleDateFormat("yyyyMMdd",Locale.US).format(orbDate()));
         for(Pick p:index){
             String id=contentId(p);
             if(p.kind!=page||!unique.add(id))continue;
