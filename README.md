@@ -1,5 +1,7 @@
 ﻿# OrbTV
 
+![OrbTV — launcher para Android TV e Google TV](docs/orbtv-cover.webp)
+
 Launcher experimental para Android TV e Google TV, com interface de filmes, series, aplicativos, busca, clima, agenda e integracoes opcionais.
 
 ## Instalacao
