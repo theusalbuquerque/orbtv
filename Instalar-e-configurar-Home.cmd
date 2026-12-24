@@ -6,7 +6,7 @@ set "tv=192.168.3.5:5555"
 echo Autorize a depuracao na sua TCL se solicitado.
 "%adb%" connect %tv%
 "%adb%" -s %tv% get-state || goto erro
-"%adb%" -s %tv% install -r "%~dp0OrbTV-1.1.1.apk" || goto erro
+"%adb%" -s %tv% install -r "%~dp0OrbTV-1.2.0.apk" || goto erro
 echo Na TV, ative OrbTV - Botao Home em Acessibilidade e confirme.
 echo Volte ao CMD e pressione uma tecla para abrir o OrbTV.
 "%adb%" -s %tv% shell am start -a android.settings.ACCESSIBILITY_SETTINGS

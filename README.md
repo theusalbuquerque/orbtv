@@ -14,7 +14,7 @@ Launcher experimental para Android TV e Google TV, com interface de filmes, seri
 ```sh
 adb connect IP_DA_TV:5555
 adb devices
-adb install -r OrbTV-1.1.1.apk
+adb install -r OrbTV-1.2.0.apk
 adb shell am start -n com.vibe.tvlauncher.preview/.MainActivity
 ```
 
@@ -28,11 +28,11 @@ Instale JDK com javac e jar no PATH, Android SDK Platform 35, Build Tools 35.0.0
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-O APK gerado localmente e OrbTV-1.1.1.apk, assinado com a chave debug. Para gerar um APK alinhado sem assinatura, execute `build-unsigned.ps1`; o arquivo fica em `build/aligned.apk`. A assinatura debug local nao e necessariamente compativel com APKs de outros computadores. Para atualizacoes, mantenha a mesma chave de assinatura. Nunca publique a chave privada.
+O APK gerado localmente e OrbTV-1.2.0.apk, assinado com a chave debug. Para gerar um APK alinhado sem assinatura, execute `build-unsigned.ps1`; o arquivo fica em `build/aligned.apk`. A assinatura debug local nao e necessariamente compativel com APKs de outros computadores. Para atualizacoes, mantenha a mesma chave de assinatura. Nunca publique a chave privada.
 
 ## Compatibilidade e recuperacao
 
-Versão 1.1.1, versionCode 71, minSdk 21, targetSdk 34. Compatibilidade varia por fabricante. Os scripts CMD auxiliares foram feitos para a TCL de desenvolvimento; ajuste o IP antes de usar. Testar-na-TCL.cmd aceita IP:porta como argumento. Home.cmd e Restaurar-padrao.cmd podem alterar o launcher padrao; revise antes de executar. Para recuperar o launcher Google em aparelhos que o possuem:
+Versão 1.2.0, versionCode 91, minSdk 21, targetSdk 34. Compatibilidade varia por fabricante. Os scripts CMD auxiliares foram feitos para a TCL de desenvolvimento; ajuste o IP antes de usar. Testar-na-TCL.cmd aceita IP:porta como argumento. Home.cmd e Restaurar-padrao.cmd podem alterar o launcher padrao; revise antes de executar. Para recuperar o launcher Google em aparelhos que o possuem:
 
 ```sh
 adb shell pm enable --user 0 com.google.android.tvlauncher

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.vibe.tvlauncher.preview" android:versionCode="71" android:versionName="1.1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.vibe.tvlauncher.preview" android:versionCode="91" android:versionName="1.2.0">
 <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34"/>
 <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
 <uses-feature android:name="android.software.leanback" android:required="false"/>
@@ -43,7 +43,7 @@
 <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent>
 <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
 </queries>
-<application android:usesCleartextTraffic="true" android:allowBackup="false" android:label="OrbTV" android:icon="@drawable/vibe" android:banner="@drawable/vibe" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:hardwareAccelerated="true">
+<application android:usesCleartextTraffic="true" android:allowBackup="false" android:label="OrbTV" android:icon="@drawable/orbtv_icon" android:banner="@drawable/orbtv_banner" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:hardwareAccelerated="true">
 <activity android:enableOnBackInvokedCallback="true" android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape" android:launchMode="singleTask">
 
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

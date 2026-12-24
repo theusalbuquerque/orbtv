@@ -6,7 +6,7 @@ set "tv=192.168.3.5:5555"
 echo Autorize a depuracao na sua TCL se solicitado.
 "%adb%" connect %tv%
 "%adb%" -s %tv% get-state || goto erro
-"%adb%" -s %tv% install -r "%~dp0OrbTV-1.1.1.apk" || goto erro
+"%adb%" -s %tv% install -r "%~dp0OrbTV-1.2.0.apk" || goto erro
 set "report=%~dp0Resultado-casinha.txt"
 > "%report%" echo OrbTV 25 - destino HOME
 "%adb%" -s %tv% shell cmd package resolve-activity --brief --user current -a android.intent.action.MAIN -c android.intent.category.HOME >> "%report%"

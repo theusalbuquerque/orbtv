@@ -110,7 +110,7 @@ public class MainActivity extends Activity {
     }
     void refreshGlass(boolean movie){
         if(movie){if(infoPanel!=null)refreshButtons(infoPanel);return;}
-        for(View v:new View[]{bar,weather,agenda,profile,searchButton})if(v!=null)v.invalidate();
+        for(View v:new View[]{bar,weather,agenda,ramCard,profile,searchButton})if(v!=null)v.invalidate();
     }
     void refreshButtons(View v){
         if(v.getBackground() instanceof SurfaceGlass)v.invalidate();
@@ -213,7 +213,7 @@ public class MainActivity extends Activity {
             row=px(105);
             bind(searchButton,-1);bind(weather,-2);
             searchButton.setOnClickListener(v->searchContent());weather.setOnClickListener(v->dashboardPage());
-            paint();root.setFocusable(false);tabs[0].requestFocus();
+            paint();updateWidgets(true);root.setFocusable(false);tabs[0].requestFocus();
             showInitialHome();restoreHomeSurface();
             root.postOnAnimation(()->{
                 if(isDestroyed())return;
@@ -781,19 +781,21 @@ public class MainActivity extends Activity {
                 if(target<3&&target!=mode)visitCatalog(target,true);
                 else nav[target].requestFocus();
             }
-            if(k==20)(top<3&&heroTarget.isShown()?heroTarget:(top<3||!agenda.isShown()?weather:agenda)).requestFocus();
+            if(k==20){View right=rightWidget();(top<3&&heroTarget.isShown()?heroTarget:(top<3||right==null?weather:right)).requestFocus();}
         }else if(f==heroTarget){
             if(k==19)tabs[mode].requestFocus();
             if(k==20)weather.requestFocus();
-        }else if(f==weather||f==agenda){
+        }else if(f==weather||f==agenda||f==ramCard){
+            View right=rightWidget();
             if(k==21)weather.requestFocus();
-            if(k==22&&agenda.isShown())agenda.requestFocus();
+            if(k==22&&right!=null)right.requestFocus();
             if(k==19)(f==weather?(heroTarget.isShown()?heroTarget:tabs[mode]):profile).requestFocus();
             if(k==20){if(mode!=0)enterShelf();else if(cards.isEmpty())down();else cards.get(f==weather?0:Math.min(3,cards.size()-1)).requestFocus();}
         }else if(card>=0){
             if(k==19){
+                View right=rightWidget();
                 if(card>=4)cards.get(card-4).requestFocus();
-                else (card<2||!agenda.isShown()?weather:agenda).requestFocus();
+                else (card<2||right==null?weather:right).requestFocus();
             }
             if(k==20){
                 if(card/4<(cards.size()-1)/4)cards.get(Math.min(card+4,cards.size()-1)).requestFocus();
@@ -1242,6 +1244,14 @@ public class MainActivity extends Activity {
             else pendingHome=true;
         }
     };
+    boolean registeredPackages;
+    final BroadcastReceiver packageReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(Context c,Intent intent){
+            if(isDestroyed())return;
+            lastAppScan=0L;needsRefresh=true;homeDirty=true;
+            if(foreground&&detail==null&&extraPage==null&&root!=null)deferRefresh();
+        }
+    };
     void observeHome(){
         IntentFilter filter=new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         try{
@@ -1249,6 +1259,17 @@ public class MainActivity extends Activity {
             else registerReceiver(homeReceiver,filter);
             registeredHome=true;
         }catch(RuntimeException e){android.util.Log.i("VibeNav","home broadcast unavailable");}
+        IntentFilter pkgFilter=new IntentFilter();
+        pkgFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
+        pkgFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        pkgFilter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        pkgFilter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        pkgFilter.addDataScheme("package");
+        try{
+            if(Build.VERSION.SDK_INT>=33)registerReceiver(packageReceiver,pkgFilter,Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(packageReceiver,pkgFilter);
+            registeredPackages=true;
+        }catch(RuntimeException e){android.util.Log.i("VibeNav","package broadcast unavailable");}
     }
     String signature="";
     boolean sameApps(List<ResolveInfo> apps){
@@ -1258,6 +1279,7 @@ public class MainActivity extends Activity {
     }
     Set<String> hiddenApps(){return new HashSet<>(prefs.getStringSet(profileKey()+".hidden",Collections.emptySet()));}
     void saveHidden(Set<String> values){
+        signature="";lastAppScan=0L;homeDirty=true;needsRefresh=true;
         prefs.edit().putStringSet(profileKey()+".hidden",values).apply();apps();
     }
     void manageHidden(){
@@ -1271,7 +1293,17 @@ public class MainActivity extends Activity {
             try{names[i+1]=pm.getApplicationLabel(pm.getApplicationInfo(id,0)).toString();}
             catch(Exception e){names[i+1]=id;}
         }
-        dialog("Reexibir aplicativos",names,i->{if(i==0)hidden.clear();else hidden.remove(ids.get(i-1));saveHidden(hidden);});
+        dialog("Reexibir aplicativos",names,i->{
+            if(i==0){
+                hidden.clear();
+                saveHidden(hidden);
+                message("Todos os aplicativos voltaram para a página Início.");
+            }else{
+                hidden.remove(ids.get(i-1));
+                saveHidden(hidden);
+                message(names[i]+" voltou para a página Início.");
+            }
+        });
     }
     static class SavedGrid {
         FrameLayout grid;
@@ -1324,34 +1356,84 @@ public class MainActivity extends Activity {
     String tasteOwner="",rendered="";
     final ExecutorService catalogWorker=Executors.newSingleThreadExecutor();
     volatile int rowGeneration;
+    boolean rowWorkerBusy,rowRefreshQueued;
+    int rowBuildPage=-1;
+    String rowBuildViewer="";
+    List<Shelf> quickRows(List<Pick> source,int page){
+        ArrayList<Pick> items=new ArrayList<>();
+        Set<String> seen=new HashSet<>();
+        for(Pick p:source){
+            if(p.kind!=page)continue;
+            String id=contentId(p);
+            if(!seen.add(id))continue;
+            items.add(p);
+            if(items.size()>=28)break;
+        }
+        ArrayList<Shelf> rows=new ArrayList<>();
+        if(items.isEmpty())return rows;
+        Shelf first=new Shelf("Sugestões para você","");
+        first.items.addAll(items.subList(0,Math.min(14,items.size())));
+        rows.add(first);
+        if(items.size()>14){
+            Shelf second=new Shelf(page==1?"Mais filmes":"Mais séries","");
+            second.items.addAll(items.subList(14,items.size()));
+            rows.add(second);
+        }
+        return rows;
+    }
     void showCached(){
         if(mode==0||detail!=null)return;
         String viewer=historyKey();
-        int page=mode,ticket=++rowGeneration;
+        int page=mode;
         List<Pick> source=searchIndex;
-        Map<String,String> providers=installed;
+        List<Pick> pool=source.isEmpty()?initialCatalog():source;
         Taste taste=viewer.equals(tasteOwner)?lastTaste:new Taste();
-        if(shownPage!=page){
+        boolean pageChanged=shownPage!=page;
+        if(pageChanged){
+            if(scroll!=null)scroll.cancel();
+            for(Shelf r:shelves)if(r.motion!=null)r.motion.cancel();
             if(contentGrid!=null)window.removeView(contentGrid);
             shelves.clear();shelfLabels.clear();rendered="";
-            contentGrid=new FrameLayout(this);
-            add(contentGrid,label(14,"Carregando sugestões…"),w/20,0,w-w/10,px(30));
-            add(window,contentGrid,0,px(90),w,px(50));
-            shownPage=page;
-            // Always render the bundled catalog before any background work.
-            showRows(sections(initialCatalog(),page,taste,orbCalendar().get(Calendar.DAY_OF_YEAR),viewer),viewer);
+            List<Shelf> instant=quickRows(pool,page);
+            FrameLayout grid=new FrameLayout(this);
+            focusedShelf=0;
+            int total;
+            if(!instant.isEmpty()){
+                total=renderRows(grid,instant);
+            }else{
+                add(grid,label(14,"Carregando sugestões…"),w/20,0,w-w/10,px(30));
+                total=px(50);
+            }
+            window.scrollTo(0,0);
+            contentGrid=grid;shownPage=page;
+            add(window,grid,0,px(90),w,total);
+            grid.setVisibility(View.VISIBLE);
+            window.requestLayout();
         }
+        // Coalesce refreshes on the same page instead of cancelling the in-flight worker repeatedly.
+        if(rowWorkerBusy&&rowBuildPage==page&&viewer.equals(rowBuildViewer)){
+            rowRefreshQueued=true;
+            return;
+        }
+        int ticket=++rowGeneration;
+        rowWorkerBusy=true;rowRefreshQueued=false;rowBuildPage=page;rowBuildViewer=viewer;
         rowWorker.execute(()->{
             try {
             if(ticket!=rowGeneration)return;
-            List<Pick> pool=source.isEmpty()?initialCatalog():source;
             List<Shelf> rows=sections(pool,page,taste,orbCalendar().get(Calendar.DAY_OF_YEAR),viewer);
             runOnUiThread(()->{
-                if(ticket!=rowGeneration||mode!=page||isDestroyed()||!viewer.equals(historyKey()))return;
+                if(ticket!=rowGeneration)return;
+                rowWorkerBusy=false;
+                boolean rerun=rowRefreshQueued;rowRefreshQueued=false;
+                if(mode!=page||isDestroyed()||!viewer.equals(historyKey()))return;
                 if(detail!=null){needsRefresh=true;return;}
                 showRows(rows,viewer);
+                if(rerun&&!isDestroyed()&&mode==page&&detail==null)showCached();
             });
-            } catch(RuntimeException e){android.util.Log.e("VibeCatalog","Shelf indexing failed",e);}
+            } catch(RuntimeException e){
+                android.util.Log.e("VibeCatalog","Shelf indexing failed",e);
+                runOnUiThread(()->{if(ticket==rowGeneration){rowWorkerBusy=false;rowRefreshQueued=false;}});
+            }
         });
     }
     void showRows(List<Shelf> rows,String viewer){
@@ -2009,40 +2091,98 @@ public class MainActivity extends Activity {
     final ExecutorService discoveryWorker=Executors.newSingleThreadExecutor();
     volatile boolean discovering;
     volatile List<Pick> discovered=Collections.emptyList();
+    static final int DISCOVERY_PAGES=15;
     String discoveryToken(){
+        try{
+            JSONObject saved=readProtected("tmdbToken63");
+            if(saved!=null){String t=saved.optString("token","").trim();if(!t.isEmpty())return t;}
+        }catch(Exception ignored){}
         try(InputStream in=getAssets().open("tmdb-token.txt")){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[1024];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);return b.toString("UTF-8").trim();}catch(Exception e){return "";}
+    }
+    void tmdbTokenDialog(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(px(20),0,px(20),0);
+        EditText input=new EditText(this);
+        input.setHint("Cole o Token de leitura da API do TMDB (Bearer)");
+        input.setSingleLine(true);
+        input.setTextColor(night?0xfff5f7fa:0xff172437);
+        input.setHintTextColor(night?0xffb9c5d3:0xff526174);
+        input.setBackground(box(night?0xff293947:0xffe4ebf2,12,false));
+        input.setPadding(px(14),px(10),px(14),px(10));
+        form.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        builder("Token do TMDB").setView(form).setPositiveButton("Salvar",(d,b)->{
+            String tok=input.getText().toString().trim();
+            if(tok.isEmpty()){
+                prefs.edit().remove("tmdbToken63").remove("discovery37time").apply();
+                message("Token removido.");return;
+            }
+            try{
+                String sealed=iptvSeal(new JSONObject().put("token",tok).toString());
+                prefs.edit().putString("tmdbToken63",sealed).remove("discovery37time").remove("discovery37pages").apply();
+                message("Token salvo! Atualizando catálogo…");
+                discoverCatalog(installed);
+            }catch(Exception ex){message("Não foi possível salvar o token neste dispositivo.");}
+        }).setNegativeButton("Cancelar",null).show();
     }
     JSONObject discoveryJson(String path,String token)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL("https://api.themoviedb.org/3/"+path).openConnection();
         c.setRequestProperty("Authorization","Bearer "+token);c.setConnectTimeout(7000);c.setReadTimeout(10000);
         try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){StringBuilder b=new StringBuilder();String l;while((l=r.readLine())!=null)b.append(l);return new JSONObject(b.toString());}finally{c.disconnect();}
     }
+    volatile String discoveryError="";
+    volatile int discoveryFound=0;
     void discoverCatalog(Map<String,String> providers){
         if(discovering||providers.isEmpty())return;
-        String token=discoveryToken();if(token.isEmpty())return;
-        discovering=true;Map<String,String> copy=new LinkedHashMap<>(providers);
+        String token=discoveryToken();if(token.isEmpty()){discoveryError="";android.util.Log.i("VibeCatalog","TMDB token vazio — usando apenas catálogo fixo");return;}
+        discovering=true;discoveryError="";Map<String,String> copy=new LinkedHashMap<>(providers);
         discoveryWorker.execute(()->{
             try{
                 LinkedHashMap<String,Pick> pool=new LinkedHashMap<>();
                 JSONArray cached=new JSONArray(prefs.getString("discovery37","[]"));
                 for(int i=0;i<cached.length();i++){JSONObject o=cached.getJSONObject(i);Pick p=discoveryPick(o,copy);if(p!=null)pool.put(p.url+"|"+p.service,p);}
-                publishDiscovery(pool);
-                if(System.currentTimeMillis()-prefs.getLong("discovery37time",0)<CATALOG_TTL&&copy.keySet().toString().equals(prefs.getString("discovery37providers","")))return;
+                discoveryFound=pool.size();
+                if(!pool.isEmpty())publishDiscovery(pool);
+                int cachedPages=prefs.getInt("discovery37pages",0);
+                if(cachedPages>=DISCOVERY_PAGES&&System.currentTimeMillis()-prefs.getLong("discovery37time",0)<CATALOG_TTL&&copy.keySet().toString().equals(prefs.getString("discovery37providers","")))return;
                 String[] names={"Netflix","Prime Video","Disney+","HBO Max","Globoplay","Paramount+","Apple TV"};int[] ids={8,119,337,1899,307,531,350};
-                JSONArray stored=new JSONArray();boolean complete=true;
-                for(int page=1;page<=8&&!Thread.currentThread().isInterrupted();page++){
+                JSONArray stored=new JSONArray();boolean complete=true;int lastPublished=pool.size();
+                for(int page=1;page<=DISCOVERY_PAGES&&!Thread.currentThread().isInterrupted();page++){
                     for(int kind=1;kind<=2;kind++)for(int k=0;k<names.length;k++){
                         if(!copy.containsKey(names[k]))continue;
                         String type=kind==1?"movie":"tv";
-                        try{JSONArray results=discoveryJson("discover/"+type+"?language=pt-BR&watch_region=BR&with_watch_providers="+ids[k]+"&with_watch_monetization_types=flatrate&sort_by=popularity.desc&include_adult=false&page="+page,token).getJSONArray("results");
-                            for(int j=0;j<results.length();j++){JSONObject o=results.getJSONObject(j);o.put("service",names[k]);o.put("kind",kind);Pick p=discoveryPick(o,copy);if(p!=null){pool.put(p.url+"|"+p.service,p);stored.put(o);}}
-                        }catch(Exception e){complete=false;android.util.Log.w("VibeCatalog","TMDB discovery failed",e);}
-                        Thread.sleep(180);
+                        try{
+                            JSONArray results=discoveryJson("discover/"+type+"?language=pt-BR&watch_region=BR&with_watch_providers="+ids[k]+"&with_watch_monetization_types=flatrate&sort_by=popularity.desc&include_adult=false&page="+page,token).getJSONArray("results");
+                            for(int j=0;j<results.length();j++){
+                                JSONObject o=results.getJSONObject(j);o.put("service",names[k]);o.put("kind",kind);
+                                Pick p=discoveryPick(o,copy);
+                                if(p!=null){pool.put(p.url+"|"+p.service,p);stored.put(o);}
+                            }
+                            discoveryFound=pool.size();
+                            if(pool.size()-lastPublished>=20){
+                                lastPublished=pool.size();
+                                publishDiscovery(pool);
+                            }
+                        }catch(Exception e){
+                            complete=false;
+                            String m=e.getMessage();
+                            discoveryError=m!=null&&m.contains("401")?"Token TMDB inválido (401)":"Falha ao consultar TMDB";
+                            android.util.Log.w("VibeCatalog","TMDB discovery failed",e);
+                        }
+                        Thread.sleep(50);
                     }
-                    publishDiscovery(pool);
+                    if(pool.size()>lastPublished){
+                        lastPublished=pool.size();
+                        publishDiscovery(pool);
+                    }
+                    if(stored.length()>0){
+                        prefs.edit().putString("discovery37",stored.toString()).putInt("discovery37pages",page).apply();
+                    }
                 }
-                if(complete&&stored.length()>0)prefs.edit().putString("discovery37",stored.toString()).putLong("discovery37time",System.currentTimeMillis()).putString("discovery37providers",copy.keySet().toString()).apply();
-            }catch(Exception e){android.util.Log.w("VibeCatalog","Discovery interrupted",e);}finally{discovering=false;}
+                if(complete&&stored.length()>0)prefs.edit().putLong("discovery37time",System.currentTimeMillis()).putString("discovery37providers",copy.keySet().toString()).apply();
+            }catch(Exception e){android.util.Log.w("VibeCatalog","Discovery interrupted",e);}
+            finally{
+                discovering=false;
+                runOnUiThread(()->{if(!isDestroyed()&&refreshSearch!=null)refreshSearch.run();});
+            }
         });
     }
     Pick discoveryPick(JSONObject o,Map<String,String> providers){
@@ -2054,7 +2194,23 @@ public class MainActivity extends Activity {
     }
     void publishDiscovery(Map<String,Pick> pool){
         List<Pick> snapshot=new ArrayList<>(pool.values());discovered=snapshot;
-        runOnUiThread(()->{if(isDestroyed())return;ArrayList<Pick> merged=new ArrayList<>(searchIndex);merged.addAll(snapshot);searchIndex=buildIndex(installed,merged);providerIndex=new ArrayList<>(searchIndex);providerIndex.removeIf(x->x.service.equals("IPTV"));if(updateProviders!=null)updateProviders.run();refreshAvailabilityMarks();refreshServerIndex(searchIndex);invalidateRows();if(refreshSearch!=null)refreshSearch.run();if(mode!=0&&detail==null&&extraPage==null)showCached();});
+        Map<String,String> providersCopy=new HashMap<>(installed);
+        ArrayList<Pick> merged=new ArrayList<>(searchIndex);merged.addAll(snapshot);
+        final ArrayList<Pick> builtIndex=buildIndex(providersCopy,merged);
+        final ArrayList<Pick> builtProviders=new ArrayList<>(builtIndex);
+        builtProviders.removeIf(x->x.service.equals("IPTV"));
+        runOnUiThread(()->{
+            if(isDestroyed())return;
+            searchIndex=builtIndex;
+            providerIndex=builtProviders;
+            if(updateProviders!=null)updateProviders.run();
+            if(extraPage!=null){
+                if(refreshSearch!=null)refreshSearch.run();
+            }else{
+                refreshAvailabilityMarks();refreshServerIndex(searchIndex);invalidateRows();
+                if(mode!=0&&detail==null)showCached();
+            }
+        });
     }
     static ArrayList<Pick> initialCatalog(){
         ArrayList<Pick> fixed=new ArrayList<>(Arrays.asList(catalog()));
@@ -2127,19 +2283,24 @@ public class MainActivity extends Activity {
                 });
             }
             Map<String,String> providers=new LinkedHashMap<>();
+            Map<String,String> foundIptv=new LinkedHashMap<>();
             StringBuilder sb=new StringBuilder();
             for(ResolveInfo r:list){
                 String pkg=r.activityInfo.packageName;
                 sb.append(pkg).append(",");
+                String label=r.loadLabel(pm).toString().trim();
+                if(isIptvApp(pkg,label))foundIptv.put(pkg,label.isEmpty()?pkg:label);
                 String name=service(pkg);
-                if(name.isEmpty()&&r.loadLabel(pm).toString().toLowerCase(Locale.ROOT).contains("televizo"))name="IPTV";
                 if(!name.isEmpty())providers.put(name,pkg);
             }
+            iptvApps.clear();iptvApps.putAll(foundIptv);
+            String chosenIptv=preferredIptvPkg();
+            if(!chosenIptv.isEmpty())providers.put("IPTV",chosenIptv);
             for(String candidate:PROVIDER_PACKAGES){
                 String name=service(candidate);
                 if(!providers.containsKey(name)&&launchable(pm,candidate))providers.put(name,candidate);
             }
-            android.util.Log.i("VibeCatalog","Detected services="+providers.keySet());
+            android.util.Log.i("VibeCatalog","Detected services="+providers.keySet()+" iptvApps="+foundIptv.values());
             ArrayList<Pick> quick=buildIndex(providers,Collections.emptyList());
             runOnUiThread(()->{
                 if(isDestroyed()||token!=request||!viewer.equals(historyKey()))return;
@@ -2244,7 +2405,20 @@ public class MainActivity extends Activity {
                         Uri uri=Uri.parse("package:"+pkg);
                         dialog(name,new String[]{"Abrir","Informações do app","Ocultar","Mover","Desinstalar"},j->{
                             if(j==3){beginMove(tile);return;}
-                            if(j==2){Set<String> ids=hiddenApps();ids.add(pkg);saveHidden(ids);return;}
+                            if(j==2){
+                                Set<String> ids=hiddenApps();ids.add(pkg);
+                                int idx=tiles.indexOf(tile);
+                                if(idx>=0){
+                                    tiles.remove(idx);
+                                    if(tile.getParent() instanceof ViewGroup)((ViewGroup)tile.getParent()).removeView(tile);
+                                    positionTiles();
+                                    if(!tiles.isEmpty())tiles.get(Math.min(idx,tiles.size()-1)).requestFocus();
+                                    else weather.requestFocus();
+                                }
+                                saveHidden(ids);
+                                message(name+" ocultado.");
+                                return;
+                            }
                             open(j==0?launch:new Intent(j==1?Settings.ACTION_APPLICATION_DETAILS_SETTINGS:Intent.ACTION_DELETE,uri));});
                         return true;
                     });
@@ -2420,6 +2594,31 @@ public class MainActivity extends Activity {
         });
         return hits;
     }
+    static ArrayList<Pick> quickFindTitles(List<Pick> index,String query,String genre,int limit){
+        String q=plain(query);
+        String provider=providerQuery(q);
+        String[] terms=q.split(" +");
+        ArrayList<Pick> hits=new ArrayList<>();
+        Set<String> shown=new HashSet<>();
+        for(Pick p:index){
+            if(!genre.isEmpty()&&!indexedGenres(p).contains(genre))continue;
+            if(!provider.isEmpty()){
+                if(plain(p.service).equals(provider)&&shown.add(contentId(p))){
+                    hits.add(p);if(hits.size()>=limit)break;
+                }
+                continue;
+            }
+            if(q.isEmpty()){
+                if(shown.add(contentId(p))){hits.add(p);if(hits.size()>=limit)break;}
+                continue;
+            }
+            String key=p.titleKey()+" "+plain(p.service)+(p.kind==1?" filme":" serie");
+            boolean ok=true;
+            for(String term:terms)if(!key.contains(term)){ok=false;break;}
+            if(ok&&shown.add(contentId(p))){hits.add(p);if(hits.size()>=limit)break;}
+        }
+        return hits;
+    }
     String returnQuery,returnGenre="";
     List<Pick> returnHits;
     List<Pick> returnSnapshot;
@@ -2525,6 +2724,7 @@ public class MainActivity extends Activity {
             panel.focus=on;panel.invalidateSelf();
         });
         searchBar.setTranslationX(px(200));searchBar.setScaleX(.15f);searchBar.animate().translationX(0).scaleX(1).setDuration(500).setInterpolator(new DecelerateInterpolator(1.5f)).start();
+        body.setClipChildren(false);body.setClipToPadding(false);
         body.addView(pageText(19,"Explore por categoria",pageInk()),-1,px(40));
         String[] names={"Ação","Animação","Animes","Aventura","Baseado em fatos reais","Biografia","Comédia","Documentário","Drama","Fantasia","Ficção científica","LGBTQ+","Romance","Suspense","Terror","Todos"};
         String[] keys={"action","animation","anime","adventure","based_on_true_story","biography","comedy","documentary","drama","fantasy","science_fiction","lgbtq","romance","thriller","horror",""};
@@ -2532,8 +2732,9 @@ public class MainActivity extends Activity {
         final List<TextView> chips=new ArrayList<>();
         int cursor=0;
         for(int length:new int[]{6,6,4}){
-            LinearLayout line=new LinearLayout(this);line.setClipChildren(false);line.setGravity(Gravity.CENTER_VERTICAL);
-            body.addView(line,-1,px(43));
+            LinearLayout line=new LinearLayout(this);line.setClipChildren(false);line.setClipToPadding(false);line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(px(8),px(3),px(8),px(3));
+            body.addView(line,-1,px(46));
             for(int c=0;c<length;c++){
                 int j=cursor++;TextView chip=pageButton(names[j]);chips.add(chip);
                 chip.setTextSize(0,px(12));chip.setSingleLine(false);chip.setMaxLines(2);
@@ -2573,7 +2774,8 @@ public class MainActivity extends Activity {
                     TextView service=pageText(11,"",pageMuted());service.setPadding(px(4),0,px(4),0);card.addView(service,-1,px(16));
                 }
                 TextView name=(TextView)card.getChildAt(1),service=(TextView)card.getChildAt(2);
-                name.setText(p.title);name.setTextColor(pageInk());service.setText(p.service);service.setTextColor(pageMuted());
+                String svc=displayService(p);
+                name.setText(p.title);name.setTextColor(pageInk());service.setText(svc);service.setTextColor(pageMuted());
                 ImageView art=(ImageView)card.getChildAt(0);art.setTag(p.url);
                 Bitmap cached=posters.get(p.url);art.setImageBitmap(cached);
                 if(cached==null)artPool.execute(()->{
@@ -2588,8 +2790,15 @@ public class MainActivity extends Activity {
         };
         final List<Pick> restoredSource=position>=0?returnSnapshot:null;
         if(position>=0&&returnHits!=null){hits.addAll(returnHits);returnHits=null;returnSnapshot=null;}
-        else hits.addAll(findTitles(initialCatalog(),query,genre[0]));
-        count.setText(NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados");
+        else{
+            List<Pick> cachedHits=searchResultsCache.get(searchFilterKey(query,genre[0]));
+            if(cachedHits!=null&&!cachedHits.isEmpty())hits.addAll(cachedHits);
+            else{
+                List<Pick> quickSource=searchIndex.isEmpty()?initialCatalog():searchIndex;
+                hits.addAll(quickFindTitles(quickSource,query,genre[0],48));
+            }
+        }
+        count.setText(hits.isEmpty()?"Buscando…":NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados  ·  buscando mais…");
         grid.setAdapter(adapter);
         grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> parent){}
@@ -2602,26 +2811,40 @@ public class MainActivity extends Activity {
         final String[] lastFilter={query,genre[0]};
         final List<Pick>[] appliedSource=new List[]{restoredSource};
         final Runnable[] pendingRefresh={null};
+        final boolean[] queuedRefresh={false};
         if(position>=0){grid.requestFocus();grid.setSelection(Math.min(position,Math.max(0,hits.size()-1)));restorePosition[0]=-1;}
 
         Runnable filter=()->{
             final String currentQuery=input.getText().toString();
-            if(currentQuery.equals(lastFilter[0])&&genre[0].equals(lastFilter[1])){
-                if(searchTask!=null||appliedSource[0]==searchIndex)return;
+            final boolean sameAsLast=currentQuery.equals(lastFilter[0])&&genre[0].equals(lastFilter[1]);
+            if(sameAsLast){
+                if(searchTask!=null){
+                    queuedRefresh[0]=true;
+                    count.setText(hits.isEmpty()?"Buscando…":NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados  ·  buscando mais…");
+                    return;
+                }
+                if(appliedSource[0]==searchIndex){
+                    String totalLabel=hits.isEmpty()?"Nenhum resultado disponível":hits.size()==1?"1 resultado":NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados";
+                    if(discovering)totalLabel+="  ·  buscando mais…";
+                    else if(!discoveryError.isEmpty())totalLabel+="  ·  "+discoveryError;
+                    else if(discoveryToken().isEmpty()&&searchIndex.size()<=250)totalLabel+="  ·  adicione o Token TMDB em Configurações";
+                    count.setText(totalLabel);
+                    return;
+                }
             }
             cancelSearch();
+            queuedRefresh[0]=false;
             final int ticket=searchGeneration;
             final String q=input.getText().toString(), category=genre[0];
             final List<Pick> snapshot=searchIndex.isEmpty()?initialCatalog():searchIndex;
             final boolean sameFilter=q.equals(lastFilter[0])&&category.equals(lastFilter[1]);
             lastFilter[0]=q;lastFilter[1]=category;
             if(!sameFilter){
-                List<Pick> immediate=searchResultsSource==snapshot?searchResultsCache.get(searchFilterKey(q,category)):null;
-                if(immediate==null)immediate=findTitles(initialCatalog(),q,category);
+                List<Pick> immediate=searchResultsCache.get(searchFilterKey(q,category));
+                if(immediate==null||immediate.isEmpty())immediate=quickFindTitles(snapshot,q,category,48);
                 hits.clear();hits.addAll(immediate);adapter.notifyDataSetChanged();grid.setSelection(0);
-                count.setText(NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados");
             }
-            if(hits.isEmpty())count.setText("Buscando…");
+            count.setText(hits.isEmpty()?"Buscando…":NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados  ·  buscando mais…");
             searchTask=searchWorker.submit(()->{
                 try {
                 if(searchCatalog==null||searchCatalog.source!=snapshot)searchCatalog=new SearchCatalog(snapshot);
@@ -2638,12 +2861,18 @@ public class MainActivity extends Activity {
                     if(!changed)for(int i=0;i<hits.size();i++)if(!hits.get(i).url.equals(found.get(i).url)){changed=true;break;}
                     if(changed){hits.clear();hits.addAll(found);adapter.notifyDataSetChanged();}
                     grid.setEnabled(true);
-                    count.setText(hits.isEmpty()?"Nenhum resultado disponível":hits.size()==1?"1 resultado":NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados");
+                    boolean morePending=discovering||queuedRefresh[0]||snapshot!=searchIndex;
+                    String totalLabel=hits.isEmpty()?"Nenhum resultado disponível":hits.size()==1?"1 resultado":NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados";
+                    if(morePending)totalLabel+="  ·  buscando mais…";
+                    else if(!discoveryError.isEmpty())totalLabel+="  ·  "+discoveryError;
+                    else if(discoveryToken().isEmpty()&&snapshot.size()<=250)totalLabel+="  ·  adicione o Token TMDB em Configurações";
+                    count.setText(totalLabel);
                     if(restorePosition[0]>=0&&!hits.isEmpty()){grid.requestFocus();grid.setSelection(Math.min(restorePosition[0],hits.size()-1));}
                     else if(changed&&selectedUrl!=null){int target=Math.max(0,Math.min(selected,hits.size()-1));for(int i=0;i<hits.size();i++)if(selectedUrl.equals(hits.get(i).url)){target=i;break;}grid.setSelection(target);}
                     else if(!sameFilter)grid.setSelection(0);
                     restorePosition[0]=-1;
-                    searchTask=null;if(snapshot!=searchIndex)filterAgain(searchPage);
+                    searchTask=null;
+                    if(queuedRefresh[0]||snapshot!=searchIndex){queuedRefresh[0]=false;filterAgain(searchPage);}
                 });
                 } catch(RuntimeException e){android.util.Log.e("VibeCatalog","Search indexing failed",e);runOnUiThread(()->{if(extraPage==searchPage&&ticket==searchGeneration){searchTask=null;count.setText(NumberFormat.getIntegerInstance(pt).format(hits.size())+" resultados · atualização indisponível");}});}
             });
@@ -2651,8 +2880,10 @@ public class MainActivity extends Activity {
         refreshSearch=()->{
             if(pendingRefresh[0]!=null)return;
             pendingRefresh[0]=()->{pendingRefresh[0]=null;if(extraPage==searchPage)filter.run();};
-            root.postDelayed(pendingRefresh[0],180);
-        };filter.run();
+            root.postDelayed(pendingRefresh[0],120);
+        };
+        if(!discovering&&!discoveryToken().isEmpty()&&(prefs.getInt("discovery37pages",0)<DISCOVERY_PAGES||searchIndex.size()<=250||System.currentTimeMillis()-prefs.getLong("discovery37time",0)>=CATALOG_TTL))discoverCatalog(installed);
+        filter.run();
         input.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int n,int after){}public void onTextChanged(CharSequence s,int st,int before,int n){}public void afterTextChanged(android.text.Editable e){filter.run();}});
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);input.setOnEditorActionListener((v,action,e)->{((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(),0);grid.requestFocus();return true;});
         grid.setOnItemClickListener((parent,v,pos,id)->{if(pos<0||pos>=hits.size())return;Pick pick=hits.get(pos);String q=input.getText().toString();returnHits=new ArrayList<>(hits);returnSnapshot=appliedSource[0];returnFirst=grid.getFirstVisiblePosition();returnTop=grid.getChildCount()>0?grid.getChildAt(0).getTop():0;closeExtra();if(detail!=null)clearDetail(false);returnQuery=q;returnGenre=genre[0];returnPosition=pos;openDetails(pick,searchButton);});
@@ -3008,8 +3239,90 @@ public class MainActivity extends Activity {
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,iptvKey(),new GCMParameterSpec(128,android.util.Base64.decode(a[0],2)));
         return new JSONObject(new String(c.doFinal(android.util.Base64.decode(a[1],2)),"UTF-8"));
     }
+    final java.util.concurrent.ConcurrentHashMap<String,String> m3uStreams=new java.util.concurrent.ConcurrentHashMap<>();
+    final java.util.concurrent.ConcurrentHashMap<String,String> iptvApps=new java.util.concurrent.ConcurrentHashMap<>();
+    static final String[] IPTV_KEYWORDS={"televizo","tivimate","smarters","xciptv","ottnavigator","ott navigator","saimo","smartiptv","smart iptv","siptv","flixiptv","flix iptv","ssiptv","ss iptv","unitv","kodi","vlc","iptv"};
+    boolean isIptvApp(String pkg,String label){
+        if(pkg==null||pkg.equals(getPackageName()))return false;
+        String hay=(pkg+" "+label).toLowerCase(Locale.ROOT);
+        for(String k:IPTV_KEYWORDS)if(hay.contains(k))return true;
+        return false;
+    }
+    boolean hasIptvCatalog(){
+        return prefs.contains("iptv39credentials")||prefs.contains("iptvM3uCredentials");
+    }
+    String preferredIptvPkg(){
+        String saved=prefs.getString("iptv.player","");
+        if(!saved.isEmpty()&&launchable(getPackageManager(),saved))return saved;
+        for(Map.Entry<String,String> e:iptvApps.entrySet()){
+            String l=e.getValue().toLowerCase(Locale.ROOT);
+            if(l.contains("televizo")||e.getKey().toLowerCase(Locale.ROOT).contains("televizo"))return e.getKey();
+        }
+        Iterator<String> it=iptvApps.keySet().iterator();
+        return it.hasNext()?it.next():"";
+    }
+    String iptvAppName(String pkg){
+        if(pkg==null||pkg.isEmpty())return "IPTV";
+        String cached=iptvApps.get(pkg);
+        if(cached!=null&&!cached.isEmpty())return cached;
+        try{return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception ignored){return "IPTV";}
+    }
+    void applyIptvPlayer(String pkg){
+        if(pkg==null||pkg.isEmpty())prefs.edit().remove("iptv.player").apply();
+        else prefs.edit().putString("iptv.player",pkg).apply();
+        String chosen=preferredIptvPkg();
+        if(!chosen.isEmpty()){
+            installed.put("IPTV",chosen);
+            for(Pick s:serverSnapshot)if(s.service.equals("IPTV"))s.pkg=chosen;
+            for(Pick m:confirmedIptv.values())m.pkg=chosen;
+        }
+        refreshServerIndex(searchIndex);
+        if(updateIptvButton!=null)updateIptvButton.run();
+        refreshAvailabilityMarks();
+        message("Player de IPTV padrão: "+iptvAppName(chosen));
+    }
+    void iptvPlayerDialog(){
+        ArrayList<String> pkgs=new ArrayList<>(iptvApps.keySet());
+        String currentPkg=preferredIptvPkg();
+        if(!currentPkg.isEmpty()&&!pkgs.contains(currentPkg))pkgs.add(0,currentPkg);
+        String[] labels=new String[pkgs.size()+2];
+        labels[0]="Automático"+(currentPkg.isEmpty()?"":" ("+iptvAppName(currentPkg)+")");
+        for(int j=0;j<pkgs.size();j++){
+            String p=pkgs.get(j);
+            String nm=iptvAppName(p);
+            labels[j+1]=(p.equals(currentPkg)?"✓ ":"")+nm;
+        }
+        labels[pkgs.size()+1]="Outro aplicativo instalado…";
+        dialog("Player de IPTV padrão",labels,idx->{
+            if(idx==0){applyIptvPlayer("");return;}
+            if(idx==pkgs.size()+1){pickAnyIptvApp();return;}
+            applyIptvPlayer(pkgs.get(idx-1));
+        });
+    }
+    void pickAnyIptvApp(){
+        PackageManager pm=getPackageManager();
+        Map<String,String> all=new LinkedHashMap<>();
+        for(String cat:new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER,Intent.CATEGORY_LAUNCHER}){
+            for(ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(cat),0)){
+                String p=r.activityInfo.packageName;
+                if(p.equals(getPackageName())||!r.activityInfo.enabled||!r.activityInfo.exported)continue;
+                all.putIfAbsent(p,r.loadLabel(pm).toString().trim());
+            }
+        }
+        if(all.isEmpty()){message("Nenhum aplicativo encontrado.");return;}
+        ArrayList<Map.Entry<String,String>> list=new ArrayList<>(all.entrySet());
+        Collections.sort(list,(a,b)->a.getValue().compareToIgnoreCase(b.getValue()));
+        String[] names=new String[list.size()];
+        for(int i=0;i<list.size();i++)names[i]=list.get(i).getValue();
+        dialog("Escolher app de IPTV",names,idx->{
+            String pkg=list.get(idx).getKey();
+            iptvApps.put(pkg,list.get(idx).getValue());
+            applyIptvPlayer(pkg);
+        });
+    }
     void iptvMenu(){
-        dialog("IPTV",new String[]{"Conectar servidor Xtream Codes","Atualizar catálogo agora","Desconectar e limpar catálogo"},i->{
+        String curPlayer=iptvApps.isEmpty()?"nenhum detectado":iptvAppName(preferredIptvPkg());
+        dialog("IPTV",new String[]{"Conectar servidor Xtream Codes","Conectar lista M3U (URL)","Player de IPTV padrão · "+curPlayer,"Atualizar catálogo agora","Desconectar e limpar catálogo"},i->{
             if(i==0){
                 LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(px(20),0,px(20),0);
                 EditText server=new EditText(this),user=new EditText(this),pass=new EditText(this);
@@ -3024,7 +3337,167 @@ public class MainActivity extends Activity {
                         iptvGeneration++;prefs.edit().putString("iptv39credentials",sealed).remove("iptv39time").remove("iptv39cache").apply();clearIptvIndex();syncIptv(true);
                     }catch(Exception ex){message("Use URL HTTP ou HTTPS válida, usuário e senha. Android 6 ou superior necessário.");}
                 }).setNegativeButton("Cancelar",null).show();
-            }else if(i==1)syncIptv(true);else{iptvGeneration++;prefs.edit().remove("iptv39credentials").remove("iptv39cache").remove("iptv39time").apply();clearIptvIndex();message("IPTV desconectada");}
+            }else if(i==1){
+                m3uConnectDialog();
+            }else if(i==2){
+                iptvPlayerDialog();
+            }else if(i==3){
+                boolean hasXtream=prefs.contains("iptv39credentials");
+                boolean hasM3u=prefs.contains("iptvM3uCredentials");
+                if(!hasXtream&&!hasM3u){message("Conecte um servidor Xtream Codes ou lista M3U primeiro.");return;}
+                if(hasXtream)syncIptv(true);
+                if(hasM3u)syncM3u(true);
+            }else{
+                iptvGeneration++;
+                prefs.edit().remove("iptv39credentials").remove("iptv39cache").remove("iptv39time")
+                    .remove("iptvM3uCredentials").remove("iptvM3uCache").remove("iptvM3uTime").apply();
+                clearIptvIndex();message("IPTV desconectada");
+            }
+        });
+    }
+    void m3uConnectDialog(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(px(20),0,px(20),0);
+        EditText input=new EditText(this);
+        input.setHint("URL da lista M3U / M3U8 (HTTP ou HTTPS)");
+        input.setSingleLine(true);
+        input.setTextColor(night?0xfff5f7fa:0xff172437);
+        input.setHintTextColor(night?0xffb9c5d3:0xff526174);
+        input.setBackground(box(night?0xff293947:0xffe4ebf2,12,false));
+        input.setPadding(px(14),px(10),px(14),px(10));
+        form.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        builder("Conectar lista M3U").setView(form).setPositiveButton("Conectar",(d,b)->{
+            try{
+                String url=input.getText().toString().trim();
+                URI uri=new URI(url);
+                if(!("https".equalsIgnoreCase(uri.getScheme())||"http".equalsIgnoreCase(uri.getScheme()))||uri.getHost()==null||uri.getFragment()!=null)throw new Exception();
+                if("http".equalsIgnoreCase(uri.getScheme()))message("Atenção: HTTP não usa criptografia.");
+                String sealed=iptvSeal(new JSONObject().put("url",url).toString());
+                iptvGeneration++;
+                prefs.edit().putString("iptvM3uCredentials",sealed).remove("iptvM3uTime").remove("iptvM3uCache").apply();
+                clearIptvIndex();
+                syncM3u(true);
+            }catch(Exception ex){message("Use uma URL M3U/M3U8 HTTP ou HTTPS válida. Android 6 ou superior necessário.");}
+        }).setNegativeButton("Cancelar",null).show();
+    }
+    static String m3uAttr(String line,String name){
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile(name+"=\"([^\"]*)\"",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(line);
+        return m.find()?m.group(1).trim():"";
+    }
+    static int m3uKind(String group,String title,String streamUrl){
+        String g=(group+" "+title).toLowerCase(Locale.ROOT);
+        String u=streamUrl.toLowerCase(Locale.ROOT);
+        if(u.contains("/series/")||g.contains("serie")||g.contains("série")||g.contains("temporada")||g.matches(".*\\bs\\d{1,2}e\\d{1,2}\\b.*")||g.matches(".*\\b\\d{1,2}x\\d{1,2}\\b.*"))return 2;
+        return 1;
+    }
+    HttpURLConnection openM3uConnection(String url)throws Exception{
+        String current=url;
+        for(int hops=0;hops<5;hops++){
+            HttpURLConnection c=(HttpURLConnection)new URL(current).openConnection();
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(45000);
+            c.setRequestProperty("User-Agent","OrbTV/1.2");
+            int code=c.getResponseCode();
+            if(code==301||code==302||code==303||code==307||code==308){
+                String loc=c.getHeaderField("Location");c.disconnect();
+                if(loc==null||loc.isEmpty())throw new IOException("Redirect vazio");
+                current=new URL(new URL(current),loc).toString();
+                continue;
+            }
+            if(code<200||code>=300){c.disconnect();throw new IOException("HTTP "+code);}
+            return c;
+        }
+        throw new IOException("Muitos redirecionamentos");
+    }
+    Pick m3uPickFromRecord(JSONObject o,String pkg){
+        int kind=o.optInt("kind",1);
+        String title=o.optString("title","").trim();
+        String id=o.optString("id","");
+        String stream=o.optString("stream","");
+        if((kind!=1&&kind!=2)||title.isEmpty()||id.isEmpty()||stream.isEmpty())return null;
+        String key="vibe-iptv://m3u/"+kind+"/"+id;
+        m3uStreams.put(key,stream);
+        String art=o.optString("art","");
+        Pick p=new Pick("IPTV",kind,title,key,art.isEmpty()?null:art);
+        p.pkg=pkg;p.vertical=p.art;p.genres=o.optString("genres","");return p;
+    }
+    void syncM3u(boolean manual){
+        if(!prefs.contains("iptvM3uCredentials")){if(manual)message("Conecte uma lista M3U primeiro");return;}
+        if(iptvBusy){if(manual)message("Sincronização IPTV em andamento");return;}
+        if(!manual&&System.currentTimeMillis()-prefs.getLong("iptvM3uTime",0)<CATALOG_TTL)return;
+        iptvBusy=true;final int gen=iptvGeneration;if(manual)message("Consultando lista M3U…");
+        iptvWorker.execute(()->{
+            HttpURLConnection conn=null;
+            try{
+                JSONObject cfg=readProtected("iptvM3uCredentials");
+                if(cfg==null)throw new SecurityException();
+                String listUrl=cfg.getString("url");
+                conn=openM3uConnection(listUrl);
+                JSONArray cache=new JSONArray();
+                final String pkg=installed.get("IPTV");
+                final ArrayList<Pick> batch=new ArrayList<>();
+                boolean sawHeader=false;
+                long totalBytes=0;
+                String pendingTitle="",pendingGroup="",pendingLogo="";
+                boolean haveExtInf=false;
+                int count=0;
+                try(BufferedReader br=new BufferedReader(new InputStreamReader(conn.getInputStream(),StandardCharsets.UTF_8))){
+                    String line;
+                    while((line=br.readLine())!=null){
+                        if(gen!=iptvGeneration||Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                        totalBytes+=line.length();
+                        if(totalBytes>32*1024*1024)throw new IOException("Lista M3U muito grande");
+                        line=line.trim();
+                        if(line.isEmpty())continue;
+                        if(line.startsWith("\uFEFF"))line=line.substring(1).trim();
+                        if(line.startsWith("#EXTM3U")){sawHeader=true;continue;}
+                        if(line.startsWith("#EXTINF")){
+                            haveExtInf=true;
+                            pendingLogo=m3uAttr(line,"tvg-logo");
+                            if(!pendingLogo.startsWith("https://"))pendingLogo="";
+                            pendingGroup=m3uAttr(line,"group-title");
+                            int comma=line.lastIndexOf(',');
+                            pendingTitle=comma>=0&&comma+1<line.length()?line.substring(comma+1).trim():"";
+                            continue;
+                        }
+                        if(line.startsWith("#"))continue;
+                        if(!line.startsWith("http://")&&!line.startsWith("https://"))continue;
+                        if(!sawHeader&&!haveExtInf)continue;
+                        if(count>=50000)break;
+                        String title=pendingTitle.isEmpty()?("Canal "+(count+1)):pendingTitle;
+                        int kind=m3uKind(pendingGroup,title,line);
+                        String id=String.valueOf(Math.abs(line.hashCode()));
+                        JSONObject rec=new JSONObject().put("kind",kind).put("id",id).put("title",title).put("art",pendingLogo).put("genres",pendingGroup).put("stream",line);
+                        cache.put(rec);
+                        Pick pick=m3uPickFromRecord(rec,pkg);
+                        if(pick!=null){batch.add(pick);if(batch.size()>=200){publishIptvBatch(batch,gen);batch.clear();}}
+                        count++;haveExtInf=false;pendingTitle="";pendingGroup="";pendingLogo="";
+                    }
+                }
+                if(!sawHeader&&count==0)throw new IOException("Resposta não é uma lista M3U válida");
+                if(!batch.isEmpty()){publishIptvBatch(batch,gen);batch.clear();}
+                final String data=cache.toString();final int total=count;
+                runOnUiThread(()->{
+                    if(isDestroyed()||gen!=iptvGeneration)return;
+                    if(total==0){
+                        if(manual)message("Lista M3U vazia ou sem links HTTP válidos.");
+                        return;
+                    }
+                    prefs.edit().putString("iptvM3uCache",data).putLong("iptvM3uTime",System.currentTimeMillis()).apply();
+                    matchTicket++;confirmedIptv=Collections.emptyMap();
+                    if(updateIptvButton!=null)updateIptvButton.run();
+                    refreshServerIndex(searchIndex);
+                    if(manual)message("M3U: "+total+" itens carregados");
+                });
+            }catch(Exception ex){
+                String msg=ex.getMessage();
+                final String reason=ex instanceof SecurityException?"Credencial M3U inválida":
+                    ex instanceof java.net.SocketTimeoutException?"Tempo limite excedido":
+                    ex instanceof java.net.UnknownHostException?"Servidor não encontrado":
+                    (msg!=null&&!msg.isEmpty())?msg:"Falha ao baixar lista M3U";
+                runOnUiThread(()->{if(manual&&gen==iptvGeneration&&!isDestroyed())message("M3U: "+reason);});
+            }finally{
+                if(conn!=null)conn.disconnect();
+                iptvBusy=false;
+            }
         });
     }
     Object iptvRequest(JSONObject cfg,String action)throws Exception{
@@ -3086,18 +3559,29 @@ public class MainActivity extends Activity {
                 if(progress!=null && out.size()%200==0)progress.accept(new ArrayList<>(out));
             }
         }catch(Exception e){android.util.Log.w("VibeCatalog","IPTV cache could not be read");}
+        try{
+            JSONArray m=new JSONArray(prefs.getString("iptvM3uCache","[]"));
+            for(int i=0;i<m.length();i++){
+                JSONObject o=m.optJSONObject(i);if(o==null)continue;
+                Pick p=m3uPickFromRecord(o,pkg);
+                if(p!=null){out.add(p);if(progress!=null&&out.size()%200==0)progress.accept(new ArrayList<>(out));}
+            }
+        }catch(Exception e){android.util.Log.w("VibeCatalog","M3U cache could not be read");}
         return out;
     }
     void clearIptvIndex(){
-        serverJob++;serverSnapshot=Collections.emptyList();
+        serverJob++;serverSnapshot=Collections.emptyList();m3uStreams.clear();
         matchTicket++;confirmedIptv=Collections.emptyMap();if(updateIptvButton!=null)updateIptvButton.run();
         ArrayList<Pick> remaining=new ArrayList<>(searchIndex);remaining.removeIf(p->p.service.equals("IPTV"));
         searchIndex=buildIndex(installed,remaining);invalidateRows();request++;rowGeneration++;
         if(refreshSearch!=null)refreshSearch.run();deferRefresh();
     }
-    boolean iptvCacheEmpty(){return prefs.getString("iptv39cache","[]").length()<=2;}
+    boolean iptvCacheEmpty(){return prefs.getString("iptv39cache","[]").length()<=2&&prefs.getString("iptvM3uCache","[]").length()<=2;}
     void syncIptv(boolean manual){
-        if(!prefs.contains("iptv39credentials")){if(manual)message("Conecte o servidor IPTV primeiro");return;}
+        if(!prefs.contains("iptv39credentials")){
+            if(prefs.contains("iptvM3uCredentials")){syncM3u(manual);return;}
+            if(manual)message("Conecte o servidor IPTV primeiro");return;
+        }
         if(iptvBusy){if(manual)message("Sincronização IPTV em andamento");return;}
         if(!manual&&System.currentTimeMillis()-prefs.getLong("iptv39time",0)<CATALOG_TTL)return;
         iptvBusy=true;final int gen=iptvGeneration;if(manual)message("Consultando catálogo IPTV…");
@@ -3141,7 +3625,8 @@ public class MainActivity extends Activity {
     void settings(){
         String[] themes={"Claro","Escuro","Dinâmico"};
         dialog("OrbTV",new String[]{"Tema · "+themes[prefs.getInt("theme",2)],"Cidade do clima · "+city(),
-            "Relógio","Temperatura","Tela inicial padrão","Configurações do Android","Saída de áudio","Recomendações","Aplicativos ocultos","IPTV"},i->{
+            "Relógio","Temperatura","Tela inicial padrão","Configurações do Android","Saída de áudio","Recomendações","Aplicativos ocultos","IPTV","Token do TMDB"},i->{
+            if(i==10){tmdbTokenDialog();return;}
             if(i==9){iptvMenu();return;}
             if(i==0)dialog("Tema",themes,j->{prefs.edit().putInt("theme",j).apply();paint();});
             if(i==1)cityMenu();
@@ -3195,6 +3680,72 @@ public class MainActivity extends Activity {
     String icon(int code,boolean day){
         return code==0?(day?"☀":"☾"):code<=2?"⛅":code<=48?"☁":code>=95?"⚡":"☂";
     }
+    final HashMap<String,Bitmap> weatherGlyphs=new HashMap<>();
+    Bitmap weatherBitmap(int code,boolean day,int sizePx){
+        int kind=code==0?(day?0:1):code<=2?2:code<=48?3:code>=95?5:4;
+        String key=kind+"|"+sizePx;
+        Bitmap cached=weatherGlyphs.get(key);
+        if(cached!=null&&!cached.isRecycled())return cached;
+        int s=Math.max(12,sizePx);
+        Bitmap bmp=Bitmap.createBitmap(s,s,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(bmp);
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        float u=s/24f;
+        // 0=sun, 1=moon, 2=partly cloudy, 3=cloud, 4=rain, 5=storm
+        if(kind==0||kind==2){
+            float sx=kind==0?12f*u:9.5f*u, sy=kind==0?12f*u:9.5f*u, sr=kind==0?5.2f*u:4.2f*u;
+            p.setStyle(Paint.Style.FILL);p.setColor(0xffffb830);
+            c.drawCircle(sx,sy,sr,p);
+            if(kind==0){
+                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1.2f,1.8f*u));p.setStrokeCap(Paint.Cap.ROUND);
+                for(int i=0;i<8;i++){
+                    double a=i*Math.PI/4.0;
+                    c.drawLine(sx+(float)Math.cos(a)*7.6f*u,sy+(float)Math.sin(a)*7.6f*u,
+                        sx+(float)Math.cos(a)*10.1f*u,sy+(float)Math.sin(a)*10.1f*u,p);
+                }
+            }
+        }
+        if(kind==1){
+            p.setStyle(Paint.Style.FILL);p.setColor(0xff9bbcff);
+            c.drawCircle(12f*u,12f*u,6.5f*u,p);
+            p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+            c.drawCircle(15f*u,9.5f*u,5.5f*u,p);
+            p.setXfermode(null);
+        }
+        if(kind>=2){
+            float oy=kind==4||kind==5?-1.5f*u:kind==2?2.2f*u:0.5f*u;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(kind==3?0xffc8d3e3:kind>=4?0xffa9b8cf:0xffe8eef7);
+            c.drawCircle(9f*u,12.5f*u+oy,4.2f*u,p);
+            c.drawCircle(13.5f*u,10.5f*u+oy,5.1f*u,p);
+            c.drawCircle(17.5f*u,13.2f*u+oy,3.6f*u,p);
+            c.drawRoundRect(new RectF(5.6f*u,12.2f*u+oy,21.0f*u,16.8f*u+oy),3f*u,3f*u,p);
+        }
+        if(kind==4){
+            p.setStyle(Paint.Style.STROKE);p.setColor(0xff4fa8ff);
+            p.setStrokeWidth(Math.max(1.2f,1.8f*u));p.setStrokeCap(Paint.Cap.ROUND);
+            c.drawLine(9.5f*u,17.2f*u,8.3f*u,20.5f*u,p);
+            c.drawLine(13.5f*u,17.2f*u,12.3f*u,20.5f*u,p);
+            c.drawLine(17.5f*u,17.2f*u,16.3f*u,20.5f*u,p);
+        }
+        if(kind==5){
+            Path bolt=new Path();
+            bolt.moveTo(13.6f*u,15.5f*u);bolt.lineTo(10.6f*u,19.4f*u);
+            bolt.lineTo(13.0f*u,19.4f*u);bolt.lineTo(11.4f*u,22.8f*u);
+            bolt.lineTo(15.8f*u,18.2f*u);bolt.lineTo(13.4f*u,18.2f*u);bolt.close();
+            p.setStyle(Paint.Style.FILL);p.setColor(0xffffd23f);
+            c.drawPath(bolt,p);
+        }
+        weatherGlyphs.put(key,bmp);
+        return bmp;
+    }
+    android.text.SpannableString weatherIconSpan(int code,boolean day,int sizePx){
+        android.text.SpannableString s=new android.text.SpannableString(" ");
+        BitmapDrawable d=new BitmapDrawable(getResources(),weatherBitmap(code,day,sizePx));
+        d.setBounds(0,0,sizePx,sizePx);
+        s.setSpan(new android.text.style.ImageSpan(d,android.text.style.ImageSpan.ALIGN_BOTTOM),0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return s;
+    }
     String degree(double c){return Math.round(prefs.getBoolean("F",false)?c*1.8+32:c)+"°";}
     boolean render(String raw,boolean offline){
         try{
@@ -3203,15 +3754,19 @@ public class MainActivity extends Activity {
             String info="↓ "+degree(daily.getJSONArray("temperature_2m_min").getDouble(0))+
                 "    ↑ "+degree(daily.getJSONArray("temperature_2m_max").getDouble(0))+
                 "    ·    "+now.getInt("relative_humidity_2m")+"%";
-            temp.setText(icon(now.getInt("weather_code"),now.getInt("is_day")==1)+" "+t);
+            android.text.SpannableStringBuilder tempText=new android.text.SpannableStringBuilder();
+            tempText.append(weatherIconSpan(now.getInt("weather_code"),now.getInt("is_day")==1,px(22))).append(" ").append(t);
+            temp.setText(tempText);
             details.setText(offline?"Última leitura · "+now.getString("time").substring(11):info);
             place.setText(city());
             int first=Integer.parseInt(now.getString("time").substring(11,13));
             for(int i=0;i<6;i++){
                 int k=first+i;
-                hours[i].setText(hourly.getJSONArray("time").getString(k).substring(11,13)+"h\n"+
-                    icon(hourly.getJSONArray("weather_code").getInt(k),hourly.getJSONArray("is_day").getInt(k)==1)+"\n"+
-                    degree(hourly.getJSONArray("temperature_2m").getDouble(k)));
+                android.text.SpannableStringBuilder slot=new android.text.SpannableStringBuilder();
+                slot.append(hourly.getJSONArray("time").getString(k).substring(11,13)).append("h\n");
+                slot.append(weatherIconSpan(hourly.getJSONArray("weather_code").getInt(k),hourly.getJSONArray("is_day").getInt(k)==1,px(18)));
+                slot.append("\n").append(degree(hourly.getJSONArray("temperature_2m").getDouble(k)));
+                hours[i].setText(slot);
             }
             return true;
         }catch(Exception ex){return false;}
@@ -3268,11 +3823,12 @@ public class MainActivity extends Activity {
         if(android.os.SystemClock.elapsedRealtime()>=nextWeather)refresh();syncAccount();
         if(loaded&&System.currentTimeMillis()>=nextCatalogRefresh){nextCatalogRefresh=System.currentTimeMillis()+CATALOG_TTL;homeDirty=true;deferRefresh();}
         if(loaded)syncVideosIfDue();checkUpdate(false);
+        if(mode==0&&detail==null&&extraPage==null&&widgetState==0)updateWidgets(true);
         root.postDelayed(this,60000L);
     }};
-    @Override protected void onResume(){super.onResume();foreground=true;if(clockSource!=null)clockSource.start();resumed=new java.lang.ref.WeakReference<>(this);if(pendingHome)resetHome("resume-home");schedule();android.util.Log.i("VibeNav","resume page="+mode);if(clock!=null){restoreHomeSurface();clockTick.run();tick.run();if(needsRefresh&&detail==null)deferRefresh();else if(loaded&&System.currentTimeMillis()-lastAppScan>300000L)deferRefresh();}}
-    @Override protected void onPause(){if(clockSource!=null)clockSource.stop();root.removeCallbacks(clockTick);observeAgenda(false);root.removeCallbacks(agendaChanged);finishMove(false);if(resumed.get()==this)resumed.clear();foreground=false;root.removeCallbacks(rotate);accountEpoch++;if(events!=null)showFamily("");root.removeCallbacks(tick);root.removeCallbacks(refreshLater);super.onPause();}
-    @Override protected void onDestroy(){if(clockSource!=null)clockSource.close();root.removeCallbacks(clockTick);root.removeCallbacks(offerMenu);root.removeCallbacks(expireTest);if(registeredHome)unregisterReceiver(homeReceiver);root.removeCallbacks(rotate);root.removeCallbacks(tick);localEpoch++;rankSerial++;localSync.shutdownNow();localRank.shutdownNow();feedPool.shutdownNow();thumbPool.shutdownNow();videoGeneration++;finishPair();videoWorker.shutdownNow();iptvWorker.shutdownNow();catalogWorker.shutdownNow();cancelSearch();searchWorker.shutdownNow();discoveryWorker.shutdownNow();providerLogoWorker.shutdownNow();ageWorker.shutdownNow();rowWorker.shutdownNow();logoQueue.clear();logoPool.shutdownNow();heroPool.shutdownNow();artPool.shutdownNow();io.shutdownNow();updateWorker.shutdownNow();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();foreground=true;if(clockSource!=null)clockSource.start();resumed=new java.lang.ref.WeakReference<>(this);if(pendingHome)resetHome("resume-home");schedule();android.util.Log.i("VibeNav","resume page="+mode);if(clock!=null){restoreHomeSurface();clockTick.run();tick.run();if(needsRefresh&&detail==null)deferRefresh();else if(loaded&&System.currentTimeMillis()-lastAppScan>30000L)deferRefresh();}}
+    @Override protected void onPause(){if(clockSource!=null)clockSource.stop();root.removeCallbacks(clockTick);root.removeCallbacks(showRamLater);observeAgenda(false);root.removeCallbacks(agendaChanged);finishMove(false);if(resumed.get()==this)resumed.clear();foreground=false;root.removeCallbacks(rotate);accountEpoch++;if(events!=null)showFamily("");root.removeCallbacks(tick);root.removeCallbacks(refreshLater);super.onPause();}
+    @Override protected void onDestroy(){if(clockSource!=null)clockSource.close();root.removeCallbacks(clockTick);root.removeCallbacks(showRamLater);root.removeCallbacks(offerMenu);root.removeCallbacks(expireTest);if(registeredHome)unregisterReceiver(homeReceiver);if(registeredPackages)unregisterReceiver(packageReceiver);root.removeCallbacks(rotate);root.removeCallbacks(tick);localEpoch++;rankSerial++;localSync.shutdownNow();localRank.shutdownNow();feedPool.shutdownNow();thumbPool.shutdownNow();videoGeneration++;finishPair();videoWorker.shutdownNow();iptvWorker.shutdownNow();catalogWorker.shutdownNow();cancelSearch();searchWorker.shutdownNow();discoveryWorker.shutdownNow();providerLogoWorker.shutdownNow();ageWorker.shutdownNow();rowWorker.shutdownNow();logoQueue.clear();logoPool.shutdownNow();heroPool.shutdownNow();artPool.shutdownNow();io.shutdownNow();updateWorker.shutdownNow();super.onDestroy();}
 
     TextView[] tabs=new TextView[3],hours=new TextView[6];
     String[] names={"Início","Filmes","Séries"};
@@ -3327,7 +3883,198 @@ public class MainActivity extends Activity {
         profile.setOnClickListener(v->accountMenu());
 
         agenda.setOnClickListener(v->dashboardPage());
+        ramCard=new FrameLayout(this);
+        ramTitle=label(13,"RAM");ramTitle.setLetterSpacing(.09f);
+        ramValue=label(18,"—");ramValue.setTypeface(Typeface.create("sans-serif-medium",0));
+        ramHint=label(11,"Limpar caches");
+        add(ramCard,ramTitle,px(16),px(6),px(152),px(20));
+        add(ramCard,ramValue,px(16),px(26),px(152),px(26));
+        add(ramCard,ramHint,px(16),px(52),px(152),px(18));
+        add(root,ramCard,w-margin-px(184),px(WIDGET_Y),px(184),px(76));
+        ramCard.setFocusable(true);ramCard.setVisibility(View.GONE);
+        ramCard.setContentDescription("Consumo de memória RAM do OrbTV. Pressione OK para limpar caches.");
+        ramCard.setOnFocusChangeListener((a,on)->{
+            glass3D(a,18,on);
+            a.setElevation(px(on?10:6));
+            a.animate().cancel();
+            a.animate().scaleX(on?1.035f:1f).scaleY(on?1.035f:1f).translationY(on?-px(2):0f)
+                .setDuration(200).setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.23f,1f)).start();
+        });
+        ramCard.setElevation(px(6));
+        ramCard.setOnClickListener(v->cleanRamCaches());
         showFamily("");
+    }
+    FrameLayout ramCard;
+    TextView ramTitle,ramValue,ramHint;
+    static final long RAM_DELAY=10000L; // 10 segundos após o clima voltar ao formato original
+    boolean ramReady=true;
+    long lastRamRead=0L;
+    boolean ramCleaning=false;
+    boolean ramShown=false;
+    final Runnable showRamLater=new Runnable(){public void run(){
+        if(isDestroyed()||!foreground||detail!=null||extraPage!=null||mode!=0||widgetState!=0||!fullAgenda.isEmpty())return;
+        ramReady=true;
+        updateWidgets(true);
+    }};
+    /** Glassmorphism 3D: vidro fosco do OrbTV + reflexo diagonal, chanfro superior iluminado e sombra interna inferior. */
+    void glass3D(View v,int r,boolean on){
+        v.setBackground(new SurfaceGlass(v,r,on,false){
+            final Paint extra=new Paint(Paint.ANTI_ALIAS_FLAG);
+            final RectF rf=new RectF(),top=new RectF();
+            Shader shadeBottom,shadeDiag,shadeTop;
+            @Override protected void onBoundsChange(Rect b){
+                super.onBoundsChange(b);
+                if(b.isEmpty())return;
+                float bw=b.width(),bh=b.height();
+                shadeBottom=new LinearGradient(0,bh*.55f,0,bh,
+                    new int[]{0x00000000,night?0x30000000:0x1a0a1830},null,Shader.TileMode.CLAMP);
+                shadeDiag=new LinearGradient(0,0,bw*.65f,bh*.85f,
+                    new int[]{on?0x44ffffff:0x2effffff,0x0cffffff,0x00000000},new float[]{0f,.38f,.78f},Shader.TileMode.CLAMP);
+                shadeTop=new LinearGradient(0,0,0,bh*.5f,
+                    new int[]{0x88ffffff,0x00ffffff},null,Shader.TileMode.CLAMP);
+            }
+            @Override public void draw(Canvas c){
+                super.draw(c);
+                Rect b=getBounds();
+                if(b.isEmpty())return;
+                rf.set(b);
+                float rad=Math.min(radius,Math.min(rf.width(),rf.height())/2f);
+                extra.setStyle(Paint.Style.FILL);
+                if(shadeBottom!=null){extra.setShader(shadeBottom);c.drawRoundRect(rf,rad,rad,extra);}
+                if(shadeDiag!=null){extra.setShader(shadeDiag);c.drawRoundRect(rf,rad,rad,extra);}
+                if(shadeTop!=null){
+                    extra.setStyle(Paint.Style.STROKE);
+                    extra.setStrokeWidth(Math.max(1f,px(1.1f)));
+                    top.set(rf);top.inset(px(1.5f),px(1.5f));
+                    extra.setShader(shadeTop);
+                    c.drawRoundRect(top,Math.max(0f,rad-px(1.5f)),Math.max(0f,rad-px(1.5f)),extra);
+                }
+                extra.setShader(null);
+            }
+        });
+    }
+    void styleRamText(){
+        int textCol=ink!=0?ink:(night?0xfff4f6fc:0xff172437);
+        int titleCol=accent!=0?accent:0xff8ab4ff;
+        int sh=night?0x66000000:0x22ffffff;
+        if(ramTitle!=null){ramTitle.setTextColor(titleCol);ramTitle.setShadowLayer(px(2),0,px(1),sh);}
+        if(ramValue!=null){ramValue.setTextColor(textCol);ramValue.setShadowLayer(px(2),0,px(1),sh);}
+        if(ramHint!=null){ramHint.setTextColor(textCol);ramHint.setAlpha(.78f);ramHint.setShadowLayer(px(2),0,px(1),sh);}
+    }
+    void animateRam(boolean show){
+        if(ramCard==null)return;
+        if(show){
+            int margin=w/20;
+            FrameLayout.LayoutParams rlp=(FrameLayout.LayoutParams)ramCard.getLayoutParams();
+            int targetL=w-margin-px(184),targetT=px(WIDGET_Y),targetW=px(184),targetH=px(76);
+            if(rlp.leftMargin!=targetL||rlp.topMargin!=targetT||rlp.width!=targetW||rlp.height!=targetH){
+                rlp.leftMargin=targetL;rlp.topMargin=targetT;rlp.width=targetW;rlp.height=targetH;
+                ramCard.setLayoutParams(rlp);
+            }
+            styleRamText();
+            if(!(ramCard.getBackground() instanceof SurfaceGlass)||((SurfaceGlass)ramCard.getBackground()).focus!=ramCard.hasFocus()){
+                glass3D(ramCard,18,ramCard.hasFocus());
+            }
+            ramCard.setElevation(px(ramCard.hasFocus()?10:6));
+            ramCard.setPivotX(px(92));ramCard.setPivotY(px(38));
+            if(!ramShown||ramCard.getVisibility()!=View.VISIBLE){
+                ramShown=true;
+                ramCard.animate().cancel();
+                if(ramCard.getVisibility()!=View.VISIBLE){
+                    ramCard.setVisibility(View.VISIBLE);
+                    ramCard.setAlpha(0f);
+                    ramCard.setScaleX(.90f);ramCard.setScaleY(.90f);
+                    ramCard.setTranslationY(px(12));
+                }
+                ramCard.animate()
+                    .alpha(1f).scaleX(ramCard.hasFocus()?1.035f:1f).scaleY(ramCard.hasFocus()?1.035f:1f).translationY(ramCard.hasFocus()?-px(2):0f)
+                    .setDuration(380)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.23f,1f))
+                    .start();
+            }
+            refreshRam(false);
+        }else if(ramShown||ramCard.getVisibility()==View.VISIBLE){
+            ramShown=false;
+            if(ramCard.hasFocus())weather.requestFocus();
+            ramCard.animate().cancel();
+            ramCard.animate()
+                .alpha(0f).scaleX(.90f).scaleY(.90f).translationY(px(12))
+                .setDuration(260)
+                .setInterpolator(new android.view.animation.PathInterpolator(.4f,0f,.2f,1f))
+                .withEndAction(()->{if(!ramShown&&ramCard!=null)ramCard.setVisibility(View.GONE);})
+                .start();
+        }
+    }
+    View rightWidget(){
+        if(agenda!=null&&agenda.isShown())return agenda;
+        if(ramCard!=null&&ramCard.isShown())return ramCard;
+        return null;
+    }
+    boolean ramAllowed(int state){
+        return ramCard!=null&&state==0&&mode==0&&detail==null&&extraPage==null&&fullAgenda.isEmpty()&&ramReady;
+    }
+    String fmtMb(long mb){
+        return mb>=1024?String.format(pt,"%.1f GB",mb/1024.0):mb+" MB";
+    }
+    long readAppPssKb(){
+        try{
+            android.os.Debug.MemoryInfo mi=new android.os.Debug.MemoryInfo();
+            android.os.Debug.getMemoryInfo(mi);
+            return mi.getTotalPss();
+        }catch(Exception e){
+            Runtime rt=Runtime.getRuntime();
+            return Math.max(0L,(rt.totalMemory()-rt.freeMemory())/1024L);
+        }
+    }
+    long readTotalRamMb(){
+        try{
+            android.app.ActivityManager am=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo sys=new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(sys);
+            return Math.max(0L,sys.totalMem/(1024L*1024L));
+        }catch(Exception e){return 0L;}
+    }
+    void refreshRam(boolean force){
+        if(ramCard==null||ramValue==null)return;
+        long now=System.currentTimeMillis();
+        if(!force&&now-lastRamRead<15000L)return;
+        lastRamRead=now;
+        io.execute(()->{
+            long pssMb=Math.round(readAppPssKb()/1024.0);
+            long totalMb=readTotalRamMb();
+            String text=totalMb>0?fmtMb(pssMb)+"  /  "+fmtMb(totalMb):fmtMb(pssMb);
+            runOnUiThread(()->{
+                if(!isDestroyed()&&ramValue!=null)ramValue.setText(text);
+            });
+        });
+    }
+    void cleanRamCaches(){
+        if(ramCleaning)return;
+        ramCleaning=true;
+        if(ramHint!=null)ramHint.setText("Limpando caches…");
+        long beforeKb=readAppPssKb();
+        try{large.evictAll();}catch(Exception ignored){}
+        try{logos.evictAll();}catch(Exception ignored){}
+        try{artCache.evictAll();}catch(Exception ignored){}
+        try{posters.evictAll();}catch(Exception ignored){}
+        try{logoRetry.evictAll();}catch(Exception ignored){}
+        savedGrid[1]=savedGrid[2]=null;
+        System.gc();
+        root.postDelayed(()->io.execute(()->{
+            long afterKb=readAppPssKb();
+            long freedMb=Math.max(0L,Math.round((beforeKb-afterKb)/1024.0));
+            long nowMb=Math.round(afterKb/1024.0);
+            long totalMb=readTotalRamMb();
+            String text=totalMb>0?fmtMb(nowMb)+"  /  "+fmtMb(totalMb):fmtMb(nowMb);
+            runOnUiThread(()->{
+                ramCleaning=false;
+                if(isDestroyed())return;
+                if(ramValue!=null)ramValue.setText(text);
+                if(ramHint!=null)ramHint.setText("Limpar caches");
+                lastRamRead=System.currentTimeMillis();
+                message(freedMb>0?"Caches limpos · "+freedMb+" MB liberados ("+fmtMb(nowMb)+" em uso)":"Caches limpos · "+fmtMb(nowMb)+" em uso");
+            });
+        }),350L);
     }
     void dashboardPage(){
         LinearLayout body=openExtra(agenda.hasFocus()?agenda:weather);
@@ -3421,14 +4168,16 @@ public class MainActivity extends Activity {
     String fullAgenda="";
     void showFamily(String text){
         if(detail!=null||extraPage!=null){fullAgenda=text;return;}
-        if(text.equals(fullAgenda)&&agenda.getVisibility()==(text.isEmpty()?View.GONE:View.VISIBLE))return;
         boolean visible=!text.isEmpty();
+        boolean ramShow=ramCard!=null&&!visible&&ramAllowed(widgetState);
+        if(text.equals(fullAgenda)&&agenda.getVisibility()==(visible?View.VISIBLE:View.GONE)&&ramCard!=null&&ramCard.getVisibility()==(ramShow?View.VISIBLE:View.GONE))return;
         fullAgenda=text;
         if(!visible&&agenda.hasFocus())weather.requestFocus();
+        if(visible&&ramCard!=null&&ramCard.hasFocus())agenda.requestFocus();
         agenda.setVisibility(visible?View.VISIBLE:View.GONE);
         events.setText(widgetState==1?text.split("\\n",2)[0]:text);
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)weather.getLayoutParams();
-        lp.width=w-w/10-(visible?px(308):0);
+        lp.width=w-w/10-(visible?px(308):ramShow?px(200):0);
         if(widgetState!=1)weather.setLayoutParams(lp);
         for(int i=0;i<6;i++){
             hours[i].setVisibility(View.VISIBLE);
@@ -3443,6 +4192,8 @@ public class MainActivity extends Activity {
 
         family.setTextColor(accent);
         for(View v:new View[]{agenda,profile})glass(v,v==agenda&&widgetState==1?17:18,v.hasFocus(),false);
+        styleRamText();
+        if(ramCard!=null)glass3D(ramCard,18,ramCard.hasFocus());
         if(videoHeading!=null)videoHeading.setTextColor(ink);if(section!=null)section.setTextColor(ink);catalogColors();
     }
     boolean granted(String p){return checkCallingOrSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
@@ -3518,7 +4269,7 @@ public class MainActivity extends Activity {
     final ExecutorService updateWorker=Executors.newSingleThreadExecutor();
     boolean checkingUpdate;
     void systemMenu(){
-        dialog("Sistema · 1.1.1",new String[]{"Tela inicial padrão","Configurações do Android","Saída de áudio","Reiniciar launcher","Buscar atualizações","Atualizações automáticas: "+(prefs.getBoolean("autoUpdate66",false)?"Ativadas":"Desativadas"),"Repositório de atualizações"},j->{
+        dialog("Sistema · 1.1 Beta 68",new String[]{"Tela inicial padrão","Configurações do Android","Saída de áudio","Reiniciar launcher","Buscar atualizações","Atualizações automáticas: "+(prefs.getBoolean("autoUpdate66",false)?"Ativadas":"Desativadas"),"Repositório de atualizações"},j->{
             if(j==0)homeSettings();else if(j==1)open(new Intent(Settings.ACTION_SETTINGS));else if(j==2)nest();
             else if(j==3)builder("Reiniciar launcher?").setNegativeButton("Cancelar",null).setPositiveButton("Reiniciar",(d,k)->recreate()).show();
             else if(j==4)checkUpdate(true);else if(j==5){boolean on=!prefs.getBoolean("autoUpdate66",false);prefs.edit().putBoolean("autoUpdate66",on).apply();if(on)checkUpdate(true);else systemMenu();}
@@ -4441,7 +5192,7 @@ public class MainActivity extends Activity {
     List<Pick> providerIndex=Collections.emptyList();
     void indexServer(List<Pick> cache,List<Pick> titles){
         int ticket=++matchTicket,gen=iptvGeneration;
-        if(!prefs.contains("iptv39credentials")||cache.isEmpty()){
+        if(!hasIptvCatalog()||cache.isEmpty()){
             confirmedIptv=Collections.emptyMap();return;
         }
         ArrayList<Pick> snapshot=new ArrayList<>(titles);
@@ -4454,14 +5205,14 @@ public class MainActivity extends Activity {
                 if(option!=null)matches.put(p.kind+"|"+p.url,option);
             }
             runOnUiThread(()->{
-                if(isDestroyed()||gen!=iptvGeneration||ticket!=matchTicket||!prefs.contains("iptv39credentials"))return;
+                if(isDestroyed()||gen!=iptvGeneration||ticket!=matchTicket||!hasIptvCatalog())return;
                 confirmedIptv=matches;refreshAvailabilityMarks();
                 if(updateIptvButton!=null)updateIptvButton.run();
             });
         });
     }
     Pick confirmedOption(Pick p){
-        if(!prefs.contains("iptv39credentials"))return null;
+        if(!hasIptvCatalog())return null;
         if(p.service.equals("IPTV")&&p.url.startsWith("vibe-iptv://"))return p;
         return confirmedIptv.get(p.kind+"|"+p.url);
     }
@@ -4580,24 +5331,58 @@ public class MainActivity extends Activity {
         TextView notice=detailText(options.isEmpty()?"Nenhum serviço identificado para este título.":"",12,muted,48,461,865,25,1);
         if(p.kind==2)detailText("¹ A direção pode variar entre episódios.",11,muted,48,491,700,21,1);
         for(Pick option:options)addProvider(option,line,rail,notice);
-        final FrameLayout[] serverButton={null};
+        final ArrayList<FrameLayout> serverButtons=new ArrayList<>();
         updateIptvButton=()->{
             if(current!=p||detail==null)return;
-            Pick matched=confirmedOption(p);
-            if(serverButton[0]!=null){
-                if(matched!=null&&matched.url.equals(serverButton[0].getTag()))return;
-                boolean focused=serverButton[0].hasFocus();
-                choices.remove(serverButton[0]);line.removeView(serverButton[0]);serverButton[0]=null;
+            for(FrameLayout oldBtn:serverButtons){
+                boolean focused=oldBtn.hasFocus();
+                choices.remove(oldBtn);line.removeView(oldBtn);
                 if(focused&&!choices.isEmpty())choices.get(0).requestFocus();
             }
-            if(matched!=null){
-                FrameLayout btn=addProvider(matched,line,rail,notice);
-                btn.setTag(matched.url);serverButton[0]=btn;
-                if(line.indexOfChild(btn)!=options.size()){
-                    line.removeView(btn);line.addView(btn,options.size());
-                    choices.remove(btn);choices.add(options.size(),btn);
+            serverButtons.clear();
+            if(hasIptvCatalog()){
+                Pick matched=confirmedOption(p);
+                if(matched!=null){
+                    String prefPkg=preferredIptvPkg();
+                    String pkg=!prefPkg.isEmpty()?prefPkg:matched.pkg;
+                    Pick display=new Pick(iptvAppName(pkg),matched.kind,matched.title,matched.url,matched.art);
+                    display.pkg=pkg;
+                    FrameLayout btn=addProvider(display,line,rail,notice);
+                    btn.setTag(matched.url);serverButtons.add(btn);
+                    int at=options.size();
+                    if(line.indexOfChild(btn)!=at){
+                        line.removeView(btn);line.addView(btn,at);
+                        choices.remove(btn);choices.add(at,btn);
+                    }
+                    notice.setText("Título encontrado no catálogo sincronizado do IPTV ("+iptvAppName(pkg)+").");
+                }else if(options.isEmpty())notice.setText("Nenhum serviço confirmado para este título.");
+            }else if(!preferredIptvPkg().isEmpty()||!iptvApps.isEmpty()){
+                int at=options.size();
+                int added=0;
+                String chosenPkg=preferredIptvPkg();
+                String savedExplicit=prefs.getString("iptv.player","");
+                ArrayList<String> showPkgs=new ArrayList<>();
+                if(!chosenPkg.isEmpty())showPkgs.add(chosenPkg);
+                if(savedExplicit.isEmpty()){
+                    for(String k:iptvApps.keySet()){
+                        if(showPkgs.size()>=3)break;
+                        if(!showPkgs.contains(k))showPkgs.add(k);
+                    }
                 }
-                notice.setText("Título encontrado no catálogo sincronizado do IPTV.");
+                for(String pkg:showPkgs){
+                    String appName=iptvAppName(pkg);
+                    Pick sug=new Pick(appName,p.kind,p.title,"vibe-iptv-suggest://"+pkg,p.art);
+                    sug.pkg=pkg;
+                    FrameLayout btn=addProvider(sug,line,rail,notice);
+                    btn.setTag(sug.url);serverButtons.add(btn);
+                    int pos=at+added;
+                    if(line.indexOfChild(btn)!=pos){
+                        line.removeView(btn);line.addView(btn,pos);
+                        choices.remove(btn);choices.add(pos,btn);
+                    }
+                    added++;
+                }
+                if(options.isEmpty())notice.setText("Sugestão: app de IPTV padrão na TV (conecte uma lista para confirmar).");
             }else if(options.isEmpty())notice.setText("Nenhum serviço confirmado para este título.");
             int focusedIndex=choices.indexOf(getCurrentFocus());if(focusedIndex>=0)choice=focusedIndex;
         };
@@ -4769,7 +5554,27 @@ public class MainActivity extends Activity {
     void play(Pick p){
         if(p.unconfirmed){message("Disponibilidade não confirmada nos aplicativos da TV.");return;}
         if(p.pkg==null){message("Aplicativo não identificado na TV: "+p.service);return;}
-        if(p.service.equals("IPTV")){if(current==null||confirmedOption(current)==null||!confirmedOption(current).url.equals(p.url)){message("Título sem confirmação no IPTV");return;}Intent app=getPackageManager().getLeanbackLaunchIntentForPackage(p.pkg);if(app==null)app=getPackageManager().getLaunchIntentForPackage(p.pkg);if(app!=null){message("Busque por "+p.title+" no Televizo");open(app);}else message("Televizo indisponível");return;}
+        if(p.url.startsWith("vibe-iptv-suggest://")){
+            String appName=iptvAppName(p.pkg);
+            Intent app=getPackageManager().getLeanbackLaunchIntentForPackage(p.pkg);
+            if(app==null)app=getPackageManager().getLaunchIntentForPackage(p.pkg);
+            if(app!=null){message("Busque por "+p.title+" no "+appName);open(app);}
+            else message(appName+" indisponível");
+            return;
+        }
+        if(p.service.equals("IPTV")||p.url.startsWith("vibe-iptv://")){
+            if(current==null||confirmedOption(current)==null||!confirmedOption(current).url.equals(p.url)){message("Título sem confirmação no IPTV");return;}
+            String prefPkg=preferredIptvPkg();
+            String pkg=!prefPkg.isEmpty()?prefPkg:(p.pkg!=null?p.pkg:"");
+            String appName=iptvAppName(pkg);
+            String stream=m3uStreams.get(p.url);
+            if(stream!=null&&!stream.isEmpty()){
+                if(pkg!=null&&!pkg.isEmpty())try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(stream),"video/*").setPackage(pkg));return;}catch(Exception ignored){}
+                try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(stream),"video/*"));return;}catch(Exception ignored){}
+            }
+            if(pkg==null||pkg.isEmpty()){message("Nenhum app de IPTV instalado na TV");return;}
+            Intent app=getPackageManager().getLeanbackLaunchIntentForPackage(pkg);if(app==null)app=getPackageManager().getLaunchIntentForPackage(pkg);if(app!=null){message("Busque por "+p.title+" no "+appName);open(app);}else message(appName+" indisponível");return;
+        }
         if(p.url.startsWith("https://www.themoviedb.org/")){Intent app=getPackageManager().getLeanbackLaunchIntentForPackage(p.pkg);if(app==null)app=getPackageManager().getLaunchIntentForPackage(p.pkg);if(app!=null){message("Busque por "+p.title+" no "+p.service);open(app);}else message("Aplicativo indisponível");return;}
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(p.url)).setPackage(p.pkg));}
         catch(Exception ex){
@@ -4861,14 +5666,30 @@ public class MainActivity extends Activity {
         if(weather==null||agenda==null||window==null)return;
         int state=mode!=0?2:window.getScrollY()>px(24)?1:0;
         if(!force&&state==widgetState)return;
+        int prevState=widgetState;
         boolean changed=state!=widgetState;widgetState=state;
-        boolean compact=state==1, visible=agenda.getVisibility()==View.VISIBLE;
+        boolean compact=state==1, agendaVisible=agenda.getVisibility()==View.VISIBLE;
+        if(ramCard!=null){
+            if(state!=0){
+                root.removeCallbacks(showRamLater);
+                ramReady=false;
+            }else if(changed&&prevState!=0&&prevState!=-1){
+                root.removeCallbacks(showRamLater);
+                ramReady=false;
+                root.postDelayed(showRamLater,RAM_DELAY);
+            }
+        }
+        boolean ramShow=ramCard!=null&&!agendaVisible&&ramAllowed(state);
+        animateRam(ramShow);
+        boolean visible=agendaVisible||ramShow;
         int margin=w/20, y=px(state==0?WIDGET_Y:compact?58:68);
-        int fullWidth=w-2*margin-(visible?px(308):0);
+        int fullWidth=w-2*margin-(agendaVisible?px(308):ramShow?px(200):0);
         int compactWidth=px(218), compactAgendaWidth=Math.max(px(120),Math.min(px(290),w-2*margin-compactWidth-px(8)));
         for(View v:new View[]{weather,agenda}){
             v.animate().cancel();v.setScaleX(1f);v.setScaleY(1f);v.setTranslationX(0);v.setTranslationY(0);v.setClipBounds(null);
-            glass(v,compact?17:v==weather?20:18,v.hasFocus(),false);
+            if(changed||!(v.getBackground() instanceof SurfaceGlass)||((SurfaceGlass)v.getBackground()).focus!=v.hasFocus()){
+                glass(v,compact?17:v==weather?20:18,v.hasFocus(),false);
+            }
         }
         temp.setTextSize(0,px(compact?15:24));place.setTextSize(0,px(compact?12:13));
         widgetChild(temp,compact?10:17,compact?0:3,compact?77:145,compact?34:30);
@@ -4885,23 +5706,34 @@ public class MainActivity extends Activity {
         int[][] target={{margin,y,compact?compactWidth:fullWidth,px(compact?34:76)},
             {compact?margin+compactWidth+px(8):w-margin-px(292),y,compact?compactAgendaWidth:px(292),px(compact?34:76)}};
         int[][] start=new int[2][4];
+        boolean[] needAnim=new boolean[2];
         for(int i=0;i<2;i++){
             FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)views[i].getLayoutParams();
             start[i]=new int[]{lp.leftMargin,lp.topMargin,lp.width,lp.height};
+            needAnim[i]=views[i].getVisibility()==View.VISIBLE&&(start[i][0]!=target[i][0]||start[i][1]!=target[i][1]||start[i][2]!=target[i][2]||start[i][3]!=target[i][3]);
         }
-        widgetMotion=android.animation.ValueAnimator.ofFloat(0f,1f);
-        widgetMotion.setDuration(changed?450:150);
-        widgetMotion.setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.23f,1f));
-        widgetMotion.addUpdateListener(animation->{float f=(Float)animation.getAnimatedValue();
-            for(int i=0;i<2;i++){
-                FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)views[i].getLayoutParams();
-                lp.leftMargin=Math.round(start[i][0]+(target[i][0]-start[i][0])*f);
-                lp.topMargin=Math.round(start[i][1]+(target[i][1]-start[i][1])*f);
-                lp.width=Math.round(start[i][2]+(target[i][2]-start[i][2])*f);
-                lp.height=Math.round(start[i][3]+(target[i][3]-start[i][3])*f);
-                views[i].setLayoutParams(lp);
+        if(!needAnim[0]&&!needAnim[1]){
+            if(agenda.getVisibility()!=View.VISIBLE){
+                FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)agenda.getLayoutParams();
+                lp.leftMargin=target[1][0];lp.topMargin=target[1][1];lp.width=target[1][2];lp.height=target[1][3];
+                agenda.setLayoutParams(lp);
             }
-        });widgetMotion.start();
+        }else{
+            widgetMotion=android.animation.ValueAnimator.ofFloat(0f,1f);
+            widgetMotion.setDuration(changed?380:150);
+            widgetMotion.setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.23f,1f));
+            widgetMotion.addUpdateListener(animation->{float f=(Float)animation.getAnimatedValue();
+                for(int i=0;i<2;i++){
+                    if(!needAnim[i])continue;
+                    FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)views[i].getLayoutParams();
+                    lp.leftMargin=Math.round(start[i][0]+(target[i][0]-start[i][0])*f);
+                    lp.topMargin=Math.round(start[i][1]+(target[i][1]-start[i][1])*f);
+                    lp.width=Math.round(start[i][2]+(target[i][2]-start[i][2])*f);
+                    lp.height=Math.round(start[i][3]+(target[i][3]-start[i][3])*f);
+                    views[i].setLayoutParams(lp);
+                }
+            });widgetMotion.start();
+        }
     }
     void catalogLayout(boolean browsing){
         root.removeCallbacks(rotate);
@@ -4937,8 +5769,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)window.getLayoutParams();
         lp.topMargin=px(browsing?68:TOP);lp.height=h-lp.topMargin-px(16);window.setLayoutParams(lp);window.setClipBounds(browsing?new Rect(0,px(82),w,lp.height):null);
         window.setTranslationY(from-lp.topMargin);
-        if(Math.abs(window.getTranslationY())>.1f)window.animate().translationY(0f).setDuration(390)
-            .setUpdateListener(anim->{weather.invalidate();agenda.invalidate();})
+        if(Math.abs(window.getTranslationY())>.1f)window.animate().translationY(0f).setDuration(300)
             .setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.23f,1f)).start();
         catalogColors();updateWidgets(true);
         if(!browsing){drawFeature();restoreHomeSurface();schedule();}
@@ -4959,7 +5790,7 @@ public class MainActivity extends Activity {
             if(next<0)weather.requestFocus();
             else if(next<shelves.size()){
                 Shelf other=shelves.get(next);
-                int target=Math.min(r.col,other.items.size()-1);ensureShelfCells(other,target+8);other.cells.get(target).requestFocus();
+                int target=Math.max(0,Math.min(other.col,other.items.size()-1));ensureShelfCells(other,target+8);other.cells.get(target).requestFocus();
             }
         }else{
             int col=r.col+(key==21?-1:1);
@@ -5003,7 +5834,7 @@ public class MainActivity extends Activity {
             shelves.add(r);
             r.rail=new FrameLayout(this);r.rail.setClipChildren(true);
             add(grid,r.rail,w/20-px(7),y+px(25),step*7,height+px(36));
-            ensureShelfCells(r,23);
+            ensureShelfCells(r,shelves.size()<=2?7:3);
             y+=height+px(74);
         }
         for(int i=0;i<Math.min(2,shelves.size());i++)warmShelf(shelves.get(i));
@@ -5011,10 +5842,11 @@ public class MainActivity extends Activity {
     }
     void ensureShelfCells(Shelf r,int target){
         int step=pitch(),width=step-px(14),height=width*3/2;
-        int limit=Math.min(r.items.size(),Math.max(target+1,((target/24)+1)*24));
+        int limit=Math.min(r.items.size(),Math.max(target+1,((target/8)+1)*8));
         for(int j=r.cells.size();j<limit;j++){
                 int col=j;Pick item=r.items.get(j);
-                TextView provider=label(11,item.service);provider.setGravity(Gravity.CENTER);provider.setAlpha(.86f);
+                String svc=displayService(item);
+                TextView provider=label(11,svc);provider.setGravity(Gravity.CENTER);provider.setAlpha(.86f);
                 shelfLabels.add(provider);add(r.rail,provider,j*step+px(7),height+px(15),width,px(18));
                 FrameLayout tile=new FrameLayout(this);tile.setFocusable(true);r.cells.add(tile);
                 tile.setBackground(box(0xff192539,8,false));tile.setClipToOutline(true);
@@ -5024,7 +5856,7 @@ public class MainActivity extends Activity {
                 fallback.setGravity(Gravity.CENTER);fallback.setTypeface(Typeface.DEFAULT_BOLD);
                 add(tile,fallback,px(6),px(6),width-px(12),height-px(12));
                 View border=new View(this);add(tile,border,0,0,width,height);
-                tile.setContentDescription(item.title+", "+item.service);
+                tile.setContentDescription(svc.isEmpty()?item.title:item.title+", "+svc);
                 tile.setOnClickListener(v->openDetails(item,v));
                 tile.setOnLongClickListener(v->{chooseList(item);return true;});
                 tile.setOnFocusChangeListener((v,on)->{
@@ -5171,30 +6003,66 @@ public class MainActivity extends Activity {
     }
     void addOfficial(Map<String,Pick> result,Pick candidate){
         if(!officialService(candidate.service))return;
-        Pick item=candidate.copy();item.pkg=installed.get(item.service);
+        String pkg=installed.get(candidate.service);
+        if(pkg==null||pkg.isEmpty())return;
+        Pick item=candidate.copy();item.pkg=pkg;
         item.unconfirmed=false;
         Pick old=result.get(item.service);
         if(old==null||(!directProvider(old)&&directProvider(item)))result.put(item.service,item);
     }
+    /** Retorna apenas o nome de um app de streaming/IPTV instalado na TV em O(1) (sem travar a UI thread). */
+    String displayService(Pick p){
+        if(p==null)return "";
+        if((officialService(p.service)||p.service.equals("IPTV"))&&p.pkg!=null&&!p.pkg.isEmpty()){
+            if(p.service.equals("IPTV")){String prefPkg=preferredIptvPkg();return iptvAppName(!prefPkg.isEmpty()?prefPkg:p.pkg);}
+            return p.service;
+        }
+        String key=p.kind+"|"+p.url;
+        List<String> remote=homeProviders.get(key);
+        if(remote!=null)for(String name:remote){
+            if(officialService(name)&&installed.get(name)!=null)return name;
+        }
+        Pick iptv=confirmedIptv.get(key);
+        if(iptv!=null){String prefPkg=preferredIptvPkg();return iptvAppName(!prefPkg.isEmpty()?prefPkg:iptv.pkg);}
+        return "";
+    }
+    static String normalizeTmdbProvider(int pid,String raw){
+        for(int k=0;k<markIds.length;k++)if(pid==markIds[k]||(k==3&&pid==384))return markNames[k];
+        if(raw==null)return "";
+        String n=raw.toLowerCase(Locale.ROOT).trim();
+        // Ignora canais add-on vendidos dentro de outro app (ex.: "HBO Max Amazon Channel")
+        if(n.contains("channel")||n.contains("with amazon")||n.contains("with prime")||n.contains("with apple")||n.contains("with roku")||n.contains("bundle"))return "";
+        if(n.contains("netflix"))return "Netflix";
+        if(n.contains("prime video")||n.contains("amazon prime"))return "Prime Video";
+        if(n.contains("disney"))return "Disney+";
+        if(n.contains("hbo max")||n.equals("max")||n.startsWith("max "))return "HBO Max";
+        if(n.contains("globoplay"))return "Globoplay";
+        if(n.contains("paramount"))return "Paramount+";
+        if(n.contains("apple tv"))return "Apple TV";
+        return "";
+    }
     ArrayList<Pick> detailStreams(Pick p){
         LinkedHashMap<String,Pick> result=new LinkedHashMap<>();
-        // Keep the curated streaming label independently of IPTV and installation.
-        addOfficial(result,p);
-        for(Pick fixed:catalog())if(sameTitle(p,fixed))addOfficial(result,fixed);
-        for(Pick item:providerIndex)if(officialService(item.service)&&sameTitle(p,item))addOfficial(result,item);
+        // Apenas serviços que estão instalados na TV
+        if(p.pkg!=null&&!p.pkg.isEmpty()&&officialService(p.service))addOfficial(result,p);
+        for(Pick fixed:catalog())if(sameTitle(p,fixed)&&installed.get(fixed.service)!=null)addOfficial(result,fixed);
+        for(Pick item:providerIndex)if(officialService(item.service)&&item.pkg!=null&&sameTitle(p,item))addOfficial(result,item);
         List<String> remote=homeProviders.get(p.kind+"|"+p.url);
-        if(remote!=null)for(String name:remote){
-            if(result.containsKey(name)||name.equals("IPTV"))continue;
+        if(remote!=null)for(String rawName:remote){
+            String name=normalizeTmdbProvider(0,rawName);
+            if(name.isEmpty()||result.containsKey(name)||name.equals("IPTV"))continue;
+            String pkg=installed.get(name);
+            if(pkg==null||pkg.isEmpty())continue;
             Pick item=new Pick(name,p.kind,p.title,"https://www.themoviedb.org/"+(p.kind==1?"movie":"tv")+"/"+(p.tmdb==null?"":p.tmdb));
-            item.pkg=installed.get(name);result.put(name,item);
+            item.pkg=pkg;result.put(name,item);
         }
         return new ArrayList<>(result.values());
     }
     void resolveHomeProviders(Pick p){
         String key=p.kind+"|"+p.url;
         if(homeProviderPending.contains(key)||System.currentTimeMillis()<homeProviderRetry.getOrDefault(key,0L))return;
-        String cached=prefs.getString("providers61."+key,"");
-        if(!cached.isEmpty()&&!homeProviders.containsKey(key))try{JSONArray a=new JSONArray(cached);List<String> old=new ArrayList<>();for(int i=0;i<a.length();i++)old.add(a.getString(i));homeProviders.put(key,old);}catch(Exception ignored){}
+        String cached=prefs.getString("providers62."+key,"");
+        if(!cached.isEmpty()&&!homeProviders.containsKey(key))try{JSONArray a=new JSONArray(cached);List<String> old=new ArrayList<>();for(int i=0;i<a.length();i++){String nm=normalizeTmdbProvider(0,a.getString(i));if(!nm.isEmpty()&&!old.contains(nm))old.add(nm);}homeProviders.put(key,old);}catch(Exception ignored){}
         String token=discoveryToken();if(token.isEmpty()){homeProviderRetry.put(key,System.currentTimeMillis()+120000L);return;}
         homeProviderPending.add(key);
         providerLogoWorker.execute(()->{
@@ -5222,15 +6090,14 @@ public class MainActivity extends Activity {
                     JSONObject br=regions.optJSONObject("BR");JSONArray list=br==null?null:br.optJSONArray("flatrate");
                     if(list!=null)for(int i=0;i<list.length();i++){
                         JSONObject item=list.getJSONObject(i);int pid=item.optInt("provider_id");
-                        String name=item.optString("provider_name","");
-                        for(int k=0;k<markIds.length;k++)if(pid==markIds[k]||(k==3&&pid==384)){name=markNames[k];break;}
+                        String name=normalizeTmdbProvider(pid,item.optString("provider_name",""));
                         if(!name.isEmpty()&&!names.contains(name))names.add(name);
                     }
                     success=true;
                 }
             }catch(Exception ignored){}
             final boolean ok=success;
-            runOnUiThread(()->{if(isDestroyed())return;homeProviderPending.remove(key);homeProviderRetry.put(key,System.currentTimeMillis()+(ok?3600000L:120000L));if(ok&&!names.isEmpty()){homeProviders.put(key,names);prefs.edit().putString("providers61."+key,new JSONArray(names).toString()).apply();}refreshAvailabilityMarks();if(updateProviders!=null)updateProviders.run();});
+            runOnUiThread(()->{if(isDestroyed())return;homeProviderPending.remove(key);homeProviderRetry.put(key,System.currentTimeMillis()+(ok?3600000L:120000L));if(ok&&!names.isEmpty()){homeProviders.put(key,names);prefs.edit().putString("providers62."+key,new JSONArray(names).toString()).apply();}refreshAvailabilityMarks();if(updateProviders!=null)updateProviders.run();});
         });
     }
     Drawable iptvMark(int size){
@@ -5268,6 +6135,15 @@ public class MainActivity extends Activity {
         String line=service.isEmpty()?"":mark==null||service.equals("IPTV")?"Disponível em "+service:"Disponível em";
         view.setText(line);view.setCompoundDrawables(null,null,mark,null);view.setContentDescription(service.isEmpty()?"":"Disponível em "+service);
         ViewGroup.LayoutParams params=view.getLayoutParams();if(params!=null){int limit=view==byline?px(460):((View)view.getParent()).getLayoutParams().width-px(22);params.width=Math.min(limit,(int)Math.ceil(view.getPaint().measureText(line))+px(10)+(mark==null?0:mark.getBounds().width()));view.setLayoutParams(params);}
+        if(view!=byline&&view.getParent() instanceof FrameLayout){
+            FrameLayout card=(FrameLayout)view.getParent();
+            if(card.getChildCount()>2&&card.getChildAt(2) instanceof TextView){
+                TextView titleView=(TextView)card.getChildAt(2);
+                float targetY=line.isEmpty()?px(18):0f;
+                titleView.animate().cancel();
+                titleView.animate().translationY(targetY).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+            }
+        }
         loadProviderMarks();
     }
     final Map<String,Drawable.ConstantState> serviceIcons=new HashMap<>();
@@ -5287,7 +6163,8 @@ public class MainActivity extends Activity {
             ImageView badge=(ImageView)f.getChildAt(5);
             badge.setImageDrawable(null);badge.setVisibility(View.GONE);
             availabilityMark((TextView)f.getChildAt(3),p,11);
-            f.setContentDescription(p.title+", "+p.service);
+            String svc=displayService(p);
+            f.setContentDescription(svc.isEmpty()?p.title:p.title+", "+svc);
             if(i<4){primeLogo(p,false);loadArt(p);}
         }
     }
