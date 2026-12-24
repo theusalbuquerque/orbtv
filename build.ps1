@@ -24,8 +24,8 @@ Pop-Location
 CheckBuild
 & "$bt\zipalign.exe" -f 4 build/base.apk build/aligned.apk
 CheckBuild
-& "$bt\apksigner.bat" sign --ks "$HOME\.android\debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --out OrbTV-1.2.0.apk build/aligned.apk
+& "$bt\apksigner.bat" sign --ks "$HOME\.android\debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --out OrbTV-1.2.1.apk build/aligned.apk
 CheckBuild
-& "$bt\apksigner.bat" verify --verbose OrbTV-1.2.0.apk
+& "$bt\apksigner.bat" verify --verbose OrbTV-1.2.1.apk
 CheckBuild
 

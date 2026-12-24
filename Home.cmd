@@ -8,7 +8,7 @@ if not exist "%~dp0vibe-home.sh" goto erro
 "%adb%" connect %tv%
 "%adb%" -s %tv% get-state || goto erro
 if /i "%~1"=="restore" goto restore
-"%adb%" -s %tv% install -r "%~dp0OrbTV-1.2.0.apk" || goto erro
+"%adb%" -s %tv% install -r "%~dp0OrbTV-1.2.1.apk" || goto erro
 "%adb%" -s %tv% shell am start -W -n com.vibe.tvlauncher.preview/.MainActivity || goto erro
 echo Confirme que o OrbTV abriu e funciona na TV.
 echo S tenta definir o OrbTV como HOME no perfil 0. Se necessario, desativa

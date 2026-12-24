@@ -1466,7 +1466,7 @@ public class MainActivity extends Activity {
             enterShelf();
         }
     }
-    static final String YT="com.google.android.youtube.tv",YT_PHONE="com.google.android.youtube";
+    static final String YT="com.google.android.youtube.tv",YT_PHONE="com.google.android.youtube",YT_FIRE="com.amazon.firetv.youtube";
     static String clipId(String value){
         if(value==null)return "";
         java.util.regex.Matcher m=java.util.regex.Pattern.compile(
@@ -1946,7 +1946,7 @@ public class MainActivity extends Activity {
             try(Cursor c=getContentResolver().query(Uri.parse("content://android.media.tv/"+table),null,null,null,null)){
                 while(c!=null&&out.size()<24&&c.moveToNext()){
                     String owner=clipColumn(c,"package_name");
-                    if(!YT.equals(owner)&&!YT_PHONE.equals(owner))continue;
+                    if(!YT.equals(owner)&&!YT_PHONE.equals(owner)&&!YT_FIRE.equals(owner))continue;
                     String title=clipColumn(c,"title").trim();
                     String id="";
                     for(String column:new String[]{"intent_uri","thumbnail_uri","poster_art_uri","preview_video_uri","internal_provider_id","content_id"}){
@@ -1973,7 +1973,7 @@ public class MainActivity extends Activity {
         String id=item.id;
         if(!foreground||!id.matches("[a-zA-Z0-9_-]{11}"))return;
         android.util.Log.i("VibeVideos","explicit video click");
-        for(String pkg:new String[]{videoPkg,YT,YT_PHONE}){
+        for(String pkg:new String[]{videoPkg,YT,YT_FIRE,YT_PHONE}){
             if(pkg.isEmpty())continue;
             for(String uri:new String[]{"https://www.youtube.com/watch?v="+id,"vnd.youtube:"+id})try{
                 startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri)).setPackage(pkg));
@@ -2324,7 +2324,7 @@ public class MainActivity extends Activity {
             // Keep IPTV parsing and matching independent of home and app rendering.
             final List<Pick> cachedServer=serverSnapshot;
             final long catalogDue=last+CATALOG_TTL;
-            String yt=page!=0?"":map.containsKey(YT)||launchable(pm,YT)?YT:map.containsKey(YT_PHONE)||launchable(pm,YT_PHONE)?YT_PHONE:"";
+            String yt=page!=0?"":map.containsKey(YT)||launchable(pm,YT)?YT:map.containsKey(YT_FIRE)||launchable(pm,YT_FIRE)?YT_FIRE:map.containsKey(YT_PHONE)||launchable(pm,YT_PHONE)?YT_PHONE:"";
             String clipKey=yt+":"+viewer;sb.append(clipKey);
             int day=orbCalendar().get(Calendar.DAY_OF_YEAR);
             ArrayList<Pick> index=buildIndex(providers,live);
@@ -4555,8 +4555,8 @@ public class MainActivity extends Activity {
         "com.hbo.hbonow","com.wbd.stream","com.hbo.hbomax",
         "com.globo.globotv","com.globo.globoplay","com.globo.globoplay.tv",
         "com.cbs.ca","com.cbs.ott","com.cbs.app","com.cbs.ca.androidtv",
-        "com.amazon.amazonvideo.livingroom","com.amazon.avod.thirdpartyclient",
-        "com.apple.atve.androidtv.appletv","com.apple.atve.sony.appletv","com.apple.atve.android.appletv",
+        "com.amazon.amazonvideo.livingroom","com.amazon.avod.thirdpartyclient","com.amazon.firebat","com.amazon.avod",
+        "com.apple.atve.androidtv.appletv","com.apple.atve.sony.appletv","com.apple.atve.android.appletv","com.apple.atve.amazon.appletv",
         "com.ottplay.ottplay","com.televizo.tv"
     };
     static boolean launchable(PackageManager pm,String pkg){
@@ -4570,9 +4570,9 @@ public class MainActivity extends Activity {
             case "com.hbo.hbonow":case "com.wbd.stream":case "com.hbo.hbomax":return "HBO Max";
             case "com.globo.globotv":case "com.globo.globoplay":case "com.globo.globoplay.tv":return "Globoplay";
             case "com.cbs.ca":case "com.cbs.ott":case "com.cbs.app":case "com.cbs.ca.androidtv":return "Paramount+";
-            case "com.amazon.amazonvideo.livingroom":case "com.amazon.avod.thirdpartyclient":return "Prime Video";
+            case "com.amazon.amazonvideo.livingroom":case "com.amazon.avod.thirdpartyclient":case "com.amazon.firebat":case "com.amazon.avod":return "Prime Video";
             case "com.ottplay.ottplay":case "com.televizo.tv":return "IPTV";
-            case "com.apple.atve.androidtv.appletv":case "com.apple.atve.sony.appletv":case "com.apple.atve.android.appletv":return "Apple TV";
+            case "com.apple.atve.androidtv.appletv":case "com.apple.atve.sony.appletv":case "com.apple.atve.android.appletv":case "com.apple.atve.amazon.appletv":return "Apple TV";
             default:return "";
         }
     }
