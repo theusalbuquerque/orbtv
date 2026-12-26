@@ -1,10 +1,12 @@
-﻿# OrbTV
+# OrbTV
 
 ![OrbTV — launcher para Android TV e Google TV](docs/orbtv-cover.webp)
 
-Launcher experimental para Android TV e Google TV, com interface de filmes, series, aplicativos, busca, clima, agenda e integracoes opcionais.
+Launcher experimental para Android TV, Google TV e Amazon Fire TV Stick (Fire OS), com interface de filmes, séries, aplicativos, busca, clima, agenda, widget de RAM e integrações opcionais.
 
-## Instalacao
+> **Manual completo:** veja o passo a passo detalhado para **Android TV, Google TV e Amazon Fire TV Stick** (incluindo ADB, app Downloader, assinatura e solução de problemas) em **[docs/MANUAL-INSTALACAO.md](docs/MANUAL-INSTALACAO.md)**.
+
+## Instalacao (Android TV e Google TV)
 
 1. Baixe o APK em [Releases](https://github.com/theusalbuquerque/orbtv/releases), quando disponivel.
 2. Na TV, habilite a instalacao de apps desconhecidos para o instalador utilizado, ou habilite as opcoes de desenvolvedor e a depuracao ADB.
@@ -60,11 +62,20 @@ Projeto em desenvolvimento, sem garantia de compatibilidade universal. Reporte p
 
 O OrbTV 1.2.1 inclui suporte aos pacotes específicos do Fire OS para **Prime Video** (`com.amazon.firebat`, `com.amazon.avod`), **YouTube** (`com.amazon.firetv.youtube`) e **Apple TV** (`com.apple.atve.amazon.appletv`).
 
-Instalação via ADB em Fire TV Stick com **Fire OS** (Android):
+### Passo a passo rápido (Fire OS)
+1. **Ative as Opções de Desenvolvedor:** vá em *Configurações → Meu Fire TV → Sobre*, selecione o nome do Fire TV Stick e pressione **OK 7 vezes**.
+2. **Ative a Depuração ADB e Apps Desconhecidos:** em *Meu Fire TV → Opções de desenvolvedor*.
+3. **Instale via ADB (PC na mesma rede):** veja o IP em *Meu Fire TV → Sobre → Rede* e execute:
 
 ```sh
 adb connect IP_DO_FIRE_STICK:5555
+adb devices
 adb install -r OrbTV-1.2.1.apk
+adb shell am start -n com.vibe.tvlauncher.preview/.MainActivity
 ```
 
+*(Alternativa sem PC: instale o app **Downloader** na Amazon Appstore, libere aplicativos desconhecidos para ele e baixe o APK em `https://github.com/theusalbuquerque/orbtv/releases/latest`.)*
+
 O Fire OS bloqueia substituir o launcher nativo pelas configurações comuns; o OrbTV pode ser aberto normalmente como app (e o widget de RAM aparece automaticamente quando não há agenda Google configurada). Modelos novos com **Vega OS** (não Android) não suportam APKs.
+
+Para instruções completas (incluindo solução de problemas e assinatura do APK), consulte **[docs/MANUAL-INSTALACAO.md](docs/MANUAL-INSTALACAO.md)**.
